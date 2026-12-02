@@ -94,8 +94,10 @@ func _handle_internal_message(client: Dictionary, msg: Dictionary) -> void:
 		var match_id: String = msg.get("match_id", "")
 		for m in _spawned_matches:
 			if m.match_id == match_id:
-				m.confirmed = true
-				print("matchmaking_server: match ", match_id, " bestaetigt lebendig")
+				if not m.confirmed:
+					m.confirmed = true
+					print("matchmaking_server: match ", match_id, " bestaetigt lebendig")
+					_send_match_found(m)
 		client.peer.disconnect_from_host()
 
 ## Spieler-Clients: WebSocket-Handshake ueber die rohe TCP-Verbindung, danach Text-Frames
@@ -139,7 +141,9 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 		_send(client.ws, {"type": "search_cancelled"})
 
 func _send(ws: WebSocketPeer, data: Dictionary) -> void:
-	ws.send_text(JSON.stringify(data))
+	# Client kann sich inzwischen schon getrennt haben (z.B. Suche abgebrochen).
+	if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		ws.send_text(JSON.stringify(data))
 
 func _try_pair(mode: String, queue: Array, needed: int) -> void:
 	while queue.size() >= needed:
@@ -186,9 +190,17 @@ func _spawn_match(mode: String, clients: Array) -> void:
 	_spawned_matches.append({
 		"match_id": match_id, "pid": pid, "port": port, "mode": mode,
 		"spawn_time": Time.get_ticks_msec() / 1000.0, "confirmed": false,
+		"clients": clients,
 	})
-
 	for c in clients:
+		# Bis der Match-Server "match_alive" meldet, nicht nochmal matchen.
+		c["done"] = true
+
+## match_found erst schicken, wenn der Match-Server wirklich lauscht (match_alive) - vorher
+## liefen Clients, die schneller als der Prozessstart waren, in "connection refused".
+func _send_match_found(m: Dictionary) -> void:
+	var port: int = m.port
+	for c in m.clients:
 		_send(c.ws, {
 			"type": "match_found",
 			"server_host": public_host,
@@ -214,6 +226,8 @@ func _poll_spawned_matches() -> void:
 		var age: float = Time.get_ticks_msec() / 1000.0 - m.spawn_time
 		if not m.confirmed and age > spawn_confirm_timeout:
 			print("matchmaking_server: Match ", m.match_id, " hat sich nicht rechtzeitig gemeldet, wird beendet")
+			for c in m.clients:
+				_send(c.ws, {"type": "error", "reason": "server_start_failed"})
 			OS.kill(m.pid)
 			_port_pool.release(m.port)
 			_spawned_matches.remove_at(i)

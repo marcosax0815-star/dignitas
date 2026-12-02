@@ -6,8 +6,14 @@ extends RefCounted
 ## Deployment hinter einem nginx-Reverse-Proxy mit Let's-Encrypt-Zertifikat (wss://) um -
 ## vor einem Produktions-Export umstellen und PUBLIC_HOST auf die echte Domain setzen
 ## (siehe DEPLOYMENT.md).
+## Schaltet den Multiplayer-Button im Hauptmenue frei. Erst auf true setzen, wenn ein
+## erreichbarer Online-Server laeuft (sonst sucht der Button ins Leere).
+const ONLINE_ENABLED: bool = false
 const USE_TLS_PROXY: bool = false
 const PUBLIC_HOST: String = "127.0.0.1"
+## Nur fuer lokale Tests des Server-Containers (server/, Dockerfile): gleiche Proxy-Pfade wie
+## im echten Betrieb, aber unverschluesselt (ws://), weil lokal kein TLS davor sitzt.
+const PROXY_WITHOUT_TLS: bool = false
 
 ## Client-seitiger WebSocket-Port des Matchmaking-Servers (siehe matchmaking_server.gd's
 ## ws_listen_port). Getrennt vom rohen TCP-Port 7777, der ausschliesslich fuer den internen
@@ -18,6 +24,8 @@ const MATCHMAKING_WS_PORT: int = 7778
 static func matchmaking_url() -> String:
 	if USE_TLS_PROXY:
 		return "wss://%s/ws/matchmaking" % PUBLIC_HOST
+	if PROXY_WITHOUT_TLS:
+		return "ws://%s/ws/matchmaking" % PUBLIC_HOST
 	return "ws://%s:%d" % [PUBLIC_HOST, MATCHMAKING_WS_PORT]
 
 ## URL, mit der main_menu.gd sich nach match_found zum zugewiesenen dedizierten Match-Server
@@ -26,4 +34,6 @@ static func matchmaking_url() -> String:
 static func match_server_url(host: String, port: int) -> String:
 	if USE_TLS_PROXY:
 		return "wss://%s/match/%d/" % [host, port]
+	if PROXY_WITHOUT_TLS:
+		return "ws://%s/match/%d/" % [host, port]
 	return "ws://%s:%d" % [host, port]

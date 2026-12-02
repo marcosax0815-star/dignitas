@@ -65,9 +65,9 @@ func _ready() -> void:
 	_relayout()
 	get_viewport().size_changed.connect(_relayout)
 
-	# Browser-Version ohne eigenen Online-Server (NetConfig zeigt noch auf localhost): der
-	# Multiplayer-Button wuerde nur ins Leere verbinden - deshalb bis zum Server-Start sperren.
-	if OS.has_feature("web") and not NetConfig.USE_TLS_PROXY:
+	# Ohne laufenden Online-Server wuerde der Multiplayer-Button nur ins Leere verbinden -
+	# deshalb gesperrt, bis NetConfig.ONLINE_ENABLED gesetzt ist.
+	if not NetConfig.ONLINE_ENABLED:
 		multiplayer_button.disabled = true
 		multiplayer_button.text = "Multiplayer (bald)"
 
