@@ -19,7 +19,15 @@ var _game_manager: Node = null
 
 func _ready() -> void:
 	_football = get_tree().get_first_node_in_group("football") as Football
+	# GameManager steht in Main.tscn NACH diesem Node - in _ready() ist er noch nicht in seiner
+	# Gruppe. Deshalb erst einen Frame spaeter nachschlagen (vorher kamen Punktestand, Zeit und
+	# Ereignisse online deshalb nie an).
+	_lookup_game_manager.call_deferred()
+
+func _lookup_game_manager() -> void:
 	_game_manager = get_tree().get_first_node_in_group("game_manager")
+	if _game_manager == null:
+		_game_manager = get_node_or_null("../GameManager")
 
 func _physics_process(delta: float) -> void:
 	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT:
@@ -35,17 +43,20 @@ func _physics_process(delta: float) -> void:
 
 	var units_payload: Array = []
 	for unit in get_tree().get_nodes_in_group("units"):
-		units_payload.append([unit.unit_id, unit.global_position, unit.rotation, unit.linear_velocity])
+		units_payload.append([unit.unit_id, unit.global_position, unit.rotation, unit.linear_velocity, unit.freeze])
 	var football_payload: Array = []
 	if _football:
-		football_payload = [_football.global_position, _football.rotation, _football.visible, _football.linear_velocity]
+		football_payload = [_football.global_position, _football.rotation, _football.visible, _football.linear_velocity, _football.freeze]
 
 	var score_player: int = _game_manager.score_player if _game_manager else 0
 	var score_ai: int = _game_manager.score_ai if _game_manager else 0
-	rpc("apply_snapshot", units_payload, football_payload, score_player, score_ai)
+	var meta: Array = [0.0, "regulation", 0.0]
+	if _game_manager:
+		meta = [_game_manager.match_time_remaining, _game_manager.match_phase, _game_manager.overtime_elapsed]
+	rpc("apply_snapshot", units_payload, football_payload, score_player, score_ai, meta)
 
 @rpc("authority", "unreliable", "call_remote")
-func apply_snapshot(units_payload: Array, football_payload: Array, score_player: int, score_ai: int) -> void:
+func apply_snapshot(units_payload: Array, football_payload: Array, score_player: int, score_ai: int, meta: Array = []) -> void:
 	if MatchConfig.session_kind != MatchConfig.SessionKind.ONLINE_CLIENT:
 		return
 	if _unit_by_id.is_empty():
@@ -57,12 +68,21 @@ func apply_snapshot(units_payload: Array, football_payload: Array, score_player:
 		if entry[0] == _own_unit_id:
 			_own_server_pos = entry[1]
 			_own_server_vel = entry[3]
+			_own_server_frozen = entry[4]
 			_has_own_server_pos = true
 	if _game_manager:
 		_game_manager.score_player = score_player
 		_game_manager.score_ai = score_ai
-		if _game_manager.hud and _game_manager.hud.has_method("set_score"):
-			_game_manager.hud.set_score(score_player, score_ai)
+		var hud: Node = _game_manager.hud
+		if hud and hud.has_method("set_score"):
+			hud.set_score(score_player, score_ai)
+		# Spielzeit kommt vom Server (der Client zaehlt nicht selbst, siehe game_manager.gd).
+		if meta.size() == 3 and hud:
+			_game_manager.match_phase = meta[1]
+			if meta[1] == "overtime" and hud.has_method("set_match_overtime_elapsed"):
+				hud.set_match_overtime_elapsed(meta[2])
+			elif hud.has_method("set_match_time"):
+				hud.set_match_time(meta[0])
 
 ## --- Client-Anzeige -------------------------------------------------------------------------
 ## Die eigene Einheit wird sofort lokal bewegt (Vorhersage, siehe player.gd "predicted") und ist
@@ -85,6 +105,7 @@ var _own_unit: Node = null
 var _own_server_pos: Vector2 = Vector2.ZERO
 var _own_server_vel: Vector2 = Vector2.ZERO
 var _has_own_server_pos: bool = false
+var _own_server_frozen: bool = false
 
 ## Ping (Hin+Zurueck) in Sekunden, geglaettet. Startwert konservativ.
 var _rtt: float = 0.08
@@ -107,9 +128,12 @@ func _process(delta: float) -> void:
 			continue
 		var node: Node = _unit_by_id.get(entry[0])
 		if node:
-			_follow(node, entry[1] + entry[3] * lead, entry[2], k)
-	if _football and _latest_football.size() == 4:
-		_follow(_football, _latest_football[0] + _latest_football[3] * lead, _latest_football[1], k)
+			# Eingefrorene Einheiten (Wiederholung, Anstoss) nicht vorausrechnen.
+			var unit_lead: float = 0.0 if entry[4] else lead
+			_follow(node, entry[1] + entry[3] * unit_lead, entry[2], k)
+	if _football and _latest_football.size() == 5:
+		var ball_lead: float = 0.0 if _latest_football[4] else lead
+		_follow(_football, _latest_football[0] + _latest_football[3] * ball_lead, _latest_football[1], k)
 		_football.visible = _latest_football[2]
 
 func _follow(node: Node, target: Vector2, rot: float, k: float) -> void:
@@ -127,6 +151,13 @@ func _follow(node: Node, target: Vector2, rot: float, k: float) -> void:
 func _physics_process_client(delta: float) -> void:
 	if _own_unit == null or not _has_own_server_pos or not is_instance_valid(_own_unit):
 		return
+	# Server hat alle eingefroren (nach Tor: Wiederholung, Reset, Countdown): eigene Figur
+	# stoppt ebenfalls und zeigt einfach die Server-Position (z.B. Wiederholung, Anstosspunkt).
+	_own_unit.freeze = _own_server_frozen
+	if _own_server_frozen:
+		_own_unit.global_position = _own_unit.global_position.lerp(_own_server_pos, minf(1.0, 20.0 * delta)) \
+			if _own_unit.global_position.distance_to(_own_server_pos) < TELEPORT_DISTANCE else _own_server_pos
+		return
 	var lead: float = minf(Time.get_ticks_msec() / 1000.0 - _latest_time + _rtt, MAX_LEAD)
 	var server_now: Vector2 = _own_server_pos + _own_server_vel * lead
 	var error: Vector2 = server_now - _own_unit.global_position
@@ -135,6 +166,48 @@ func _physics_process_client(delta: float) -> void:
 		_own_unit.global_position = server_now
 	elif distance > 18.0:
 		_own_unit.global_position += error * minf(1.0, 6.0 * delta)
+
+## --- Ereignisse vom Server (Explosion, Wiederholung, Countdown, Ergebnis) ---------------------
+const GOAL_EXPLOSION_SCENE: PackedScene = preload("res://scenes/GoalExplosion.tscn")
+
+@rpc("authority", "reliable", "call_remote")
+func net_event(event_name: String, args: Array) -> void:
+	if MatchConfig.session_kind != MatchConfig.SessionKind.ONLINE_CLIENT:
+		return
+	var hud: Node = _game_manager.hud if _game_manager else null
+	match event_name:
+		"goal_fx":
+			var explosion := GOAL_EXPLOSION_SCENE.instantiate()
+			explosion.position = args[0]
+			if _football:
+				_football.get_parent().add_child(explosion)
+		"replay_start":
+			if hud:
+				hud.show_recording_badge()
+				hud.hide_dash_indicator()
+		"replay_end":
+			if hud:
+				hud.hide_recording_badge()
+				hud.show_dash_indicator()
+		"countdown":
+			if hud:
+				hud.show_countdown(args[0])
+		"countdown_end":
+			if hud:
+				hud.hide_countdown()
+		"banner":
+			if hud:
+				hud.show_banner(args[0])
+		"hide_banner":
+			if hud:
+				hud.hide_banner()
+		"result":
+			# Server meldet aus Sicht des linken Teams ("player") - fuer Spieler im rechten Team
+			# umdrehen.
+			var left_won: bool = args[0]
+			var i_am_left: bool = MatchConfig.online_slot < (2 if MatchConfig.mode == "2v2" else 1)
+			if hud:
+				hud.show_match_result(left_won == i_am_left)
 
 ## --- Ping -----------------------------------------------------------------------------------
 @rpc("any_peer", "unreliable", "call_remote")

@@ -149,6 +149,10 @@ func _disable_static_player() -> void:
 	static_player.visible = false
 	static_player.freeze = true
 	static_player.remove_from_group("units")
+	# Ohne das bliebe er als unsichtbares Hindernis auf dem Feld stehen (Online + Showcase).
+	static_player.collision_layer = 0
+	static_player.collision_mask = 0
+	static_player.global_position = Vector2(-100000, -100000)
 
 func _spawn_online_player(pos: Vector2, own_goal_x: float, target_goal_x: float, slot: int, tint: Color, is_server: bool, is_local: bool) -> void:
 	var instance := PLAYER_SCENE.instantiate()

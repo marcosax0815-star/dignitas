@@ -159,6 +159,8 @@ func _score(spot: Vector2) -> void:
 		return
 	_credit_goal_stats()
 	_trigger_goal_effect(spot)
+	if game_manager.has_method("_net_event"):
+		game_manager._net_event("goal_fx", [spot])
 	game_manager.on_goal_scored(scoring_player)
 
 ## Ordnet Tor und ggf. Vorlage der jeweiligen Einheit zu (fuer die Tab-Uebersicht) - unabhaengig

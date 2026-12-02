@@ -48,6 +48,9 @@ func _ready() -> void:
 ## Tor-Wiederholung/Countdown laeuft (round_transitioning), bleibt sie stehen, damit ein Tor
 ## kurz vor Ablauf nicht mit dem Zeitablauf um die Auswertung race-konditioniert.
 func _process(delta: float) -> void:
+	# Online-Client: Zeit, Tore und Rundenablauf kommen komplett vom Server (server_broadcast.gd).
+	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT:
+		return
 	if round_transitioning or match_phase == "finished":
 		return
 	if match_phase == "regulation":
@@ -83,13 +86,24 @@ func _start_overtime() -> void:
 	# "VERLÄNGERUNG!" ueber den Bildschirmrand hinaus schieben.
 	if hud and hud.has_method("show_banner"):
 		hud.show_banner("VERLÄNGERUNG!")
+	_net_event("banner", ["VERLÄNGERUNG!"])
 	await get_tree().create_timer(2.0).timeout
 	if hud and hud.has_method("hide_banner"):
 		hud.hide_banner()
+	_net_event("hide_banner")
 	reset_round()
 	await run_countdown()
 	freeze_all(false)
 	round_transitioning = false
+
+## Nur auf dem dedizierten Server: sichtbare Ereignisse (Explosion, Wiederholung, Countdown,
+## Banner, Ergebnis) an alle Clients weitergeben - die sehen sonst nur die Positionen.
+func _net_event(event_name: String, args: Array = []) -> void:
+	if MatchConfig.session_kind != MatchConfig.SessionKind.DEDICATED_SERVER:
+		return
+	var broadcast: Node = get_node_or_null("../ServerBroadcast")
+	if broadcast:
+		broadcast.rpc("net_event", event_name, args)
 
 func _on_leave_game_requested() -> void:
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
@@ -138,6 +152,7 @@ func _finish_match(player_won: bool) -> void:
 	match_phase = "finished"
 	if hud and hud.has_method("show_match_result"):
 		hud.show_match_result(player_won)
+	_net_event("result", [player_won])
 
 ## Spielt den beim Tor geschnappten Ausschnitt ab (Ball + Einheiten sind ueber
 ## freeze_all(true) bereits eingefroren, die Wiedergabe setzt nur ihre Positionen direkt).
@@ -158,6 +173,7 @@ func play_replay(frames: Array) -> void:
 		hud.show_recording_badge()
 	if hud and hud.has_method("hide_dash_indicator"):
 		hud.hide_dash_indicator()
+	_net_event("replay_start")
 	_replay_skip_requested = false
 	var on_skip := func() -> void:
 		_replay_skip_requested = true
@@ -186,6 +202,7 @@ func play_replay(frames: Array) -> void:
 			hud.hide_recording_badge()
 		if hud.has_method("show_dash_indicator"):
 			hud.show_dash_indicator()
+	_net_event("replay_end")
 	replay_recorder.recording = true
 
 ## Zeigt am Ende der Wiederholung nochmal den Partikelausbruch an der (aufgezeichneten,
@@ -198,14 +215,17 @@ func _spawn_replay_goal_effect() -> void:
 	explosion.position = football.global_position
 	football.get_parent().add_child(explosion)
 	football.visible = false
+	_net_event("goal_fx", [football.global_position])
 
 func run_countdown() -> void:
 	for i in [3, 2, 1]:
 		if hud and hud.has_method("show_countdown"):
 			hud.show_countdown(str(i))
+		_net_event("countdown", [str(i)])
 		await get_tree().create_timer(1.0).timeout
 	if hud and hud.has_method("hide_countdown"):
 		hud.hide_countdown()
+	_net_event("countdown_end")
 
 func reset_round() -> void:
 	if football:
