@@ -1,5 +1,11 @@
 extends Control
 
+## Alle Menue-Elemente sind fuer 1600x900 positioniert. In breiteren/hoeheren Fenstern
+## (Browser!) wird dieser Bereich mittig gesetzt und der Sternenhimmel fuellt das ganze Fenster.
+const DESIGN_SIZE := Vector2(1600, 900)
+var _layout_offset := Vector2.ZERO
+
+@onready var background: ColorRect = $BackgroundEffect
 @onready var title_label: Label = $TitleLabel
 @onready var play_offline_button: Button = $PlayOfflineButton
 @onready var multiplayer_button: Button = $MultiplayerButton
@@ -56,11 +62,27 @@ func _ready() -> void:
 	matchmaking_client.match_found.connect(_on_match_found)
 	matchmaking_client.search_failed.connect(_on_search_failed)
 
+	_relayout()
+	get_viewport().size_changed.connect(_relayout)
+
 	# Browser-Version ohne eigenen Online-Server (NetConfig zeigt noch auf localhost): der
 	# Multiplayer-Button wuerde nur ins Leere verbinden - deshalb bis zum Server-Start sperren.
 	if OS.has_feature("web") and not NetConfig.USE_TLS_PROXY:
 		multiplayer_button.disabled = true
 		multiplayer_button.text = "Multiplayer (bald)"
+
+func _relayout() -> void:
+	var visible_size: Vector2 = get_viewport_rect().size
+	var new_offset: Vector2 = ((visible_size - DESIGN_SIZE) / 2.0).max(Vector2.ZERO).round()
+	var delta: Vector2 = new_offset - _layout_offset
+	for child in get_children():
+		if child is Control and child != background:
+			child.position += delta
+	_layout_offset = new_offset
+	background.position = Vector2.ZERO
+	background.size = visible_size
+	if background.material is ShaderMaterial:
+		(background.material as ShaderMaterial).set_shader_parameter("resolution", visible_size)
 
 func _hide_front_buttons() -> void:
 	title_label.visible = false

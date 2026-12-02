@@ -1,6 +1,7 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/player.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/camera_fit.gd" id="2"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_player"]
 radius = 40.0
@@ -18,11 +19,12 @@ color = Color(1, 1, 1, 1)
 shape = SubResource("CircleShape2D_player")
 
 [node name="Camera2D" type="Camera2D" parent="."]
+script = ExtResource("2")
 current = true
 zoom = Vector2(0.625, 0.625)
 position_smoothing_enabled = true
 position_smoothing_speed = 6.0
-limit_left = -300
-limit_top = -300
-limit_right = 2860
-limit_bottom = 1740
+limit_left = -120
+limit_top = -60
+limit_right = 2680
+limit_bottom = 1500

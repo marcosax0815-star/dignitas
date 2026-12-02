@@ -23,7 +23,19 @@ signal leave_game_requested
 @onready var controls_back_button: Button = $ControlsPanel/ControlsBackButton
 @onready var stats_overlay: Panel = $StatsOverlay
 
+## HUD ist fuer 1600x900 positioniert. In anderen Fenstergroessen (Browser!) werden die
+## Elemente passend verschoben: Punktestand/Timer/Menues mittig, Menue-Button rechts oben,
+## Replay-Elemente unten. Ball-/Dash-Anzeige und Statistik richten sich schon selbst aus.
+const DESIGN_SIZE := Vector2(1600, 900)
+var _design_positions: Dictionary = {}
+
 func _ready() -> void:
+	if not MatchConfig.showcase:
+		for n in get_children():
+			if n is Control or n is Node2D:
+				_design_positions[n] = n.position
+		_relayout()
+		get_viewport().size_changed.connect(_relayout)
 	match_result_label.visible = false
 	replay_skip_button.visible = false
 	replay_skip_button.pressed.connect(func() -> void: replay_skip_requested.emit())
@@ -136,3 +148,24 @@ func hide_dash_indicator() -> void:
 
 func show_dash_indicator() -> void:
 	dash_indicator.visible = true
+
+func _relayout() -> void:
+	var extra: Vector2 = (get_viewport().get_visible_rect().size - DESIGN_SIZE).max(Vector2.ZERO)
+	var half: Vector2 = (extra / 2.0).round()
+	for n in _design_positions:
+		var p: Vector2 = _design_positions[n]
+		match n.name:
+			"Scoreboard", "MatchTimer":
+				n.position = p + Vector2(half.x, 0.0)
+			"MenuButton":
+				n.position = p + Vector2(extra.x, 0.0)
+			"ReplaySkipButton":
+				n.position = p + extra
+			"RecIndicator":
+				n.position = p + Vector2(0.0, extra.y)
+			"ChargeBar":
+				n.position = p + Vector2(half.x, extra.y)
+			"BallIndicator", "DashIndicator", "StatsOverlay":
+				pass
+			_:
+				n.position = p + half
