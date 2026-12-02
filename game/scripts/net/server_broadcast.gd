@@ -64,6 +64,9 @@ func apply_snapshot(units_payload: Array, football_payload: Array, score_player:
 	if _unit_by_id.is_empty():
 		_rebuild_unit_cache()
 	_latest_units = units_payload
+	_latest_by_id.clear()
+	for entry in units_payload:
+		_latest_by_id[entry[0]] = entry
 	_latest_football = football_payload
 	_latest_time = Time.get_ticks_msec() / 1000.0
 	_snapshots.append([_latest_time, units_payload])
@@ -105,6 +108,7 @@ const MAX_LEAD: float = 0.25
 const FOLLOW_SHARPNESS: float = 22.0
 
 var _latest_units: Array = []
+var _latest_by_id: Dictionary = {}
 var _latest_football: Array = []
 var _latest_time: float = 0.0
 var _own_unit_id: int = -1
@@ -120,12 +124,13 @@ var _snapshots: Array = []
 ## Fremde Spieler werden so weit in der Vergangenheit gezeigt und zwischen zwei Snapshots
 ## interpoliert - ruckelfrei, auch bei abrupten Richtungswechseln (anders als Vorausrechnen).
 const OPPONENT_INTERP_DELAY: float = 0.05
-## Lokal vorhergesagter Schuss: Ball fliegt sofort los, bis der Server ihn bestaetigt hat.
-var _kick_start_pos: Vector2 = Vector2.ZERO
-var _kick_velocity: Vector2 = Vector2.ZERO
-var _kick_start_time: float = -1.0
-var _kick_duration: float = 0.0
-const BALL_DAMP: float = 1.1
+## Ball-"Besitz": ist die eigene Figur nah am Ball, simuliert der Client ihn selbst (gleiche
+## Physik + gleiche Dribbel-/Annahme-/Schusslogik wie der Server) - sonst wuerde der Ball beim
+## Anstossen zwischen lokaler Physik und Server-Position hin- und herzittern. Danach weich
+## zurueck zur Server-Position.
+const BALL_OWN_MARGIN: float = 45.0
+var _ball_local_until: float = 0.0
+var _ball_was_local: bool = false
 
 ## Ping (Hin+Zurueck) in Sekunden, geglaettet. Startwert konservativ.
 var _rtt: float = 0.08
@@ -144,21 +149,38 @@ func _process(delta: float) -> void:
 	var now: float = Time.get_ticks_msec() / 1000.0
 	var lead: float = minf(now - _latest_time + _rtt, MAX_LEAD)
 	var k: float = 1.0 - exp(-FOLLOW_SHARPNESS * delta)
-	_show_opponents(now)
+	_show_opponents(now, lead)
 	if _football and _latest_football.size() == 5:
 		_football.visible = _latest_football[2]
-		if _kick_start_time >= 0.0 and now - _kick_start_time < _kick_duration:
-			# Vorhergesagter Schuss: gedaempfte Flugbahn wie die echte Ballphysik (linear_damp).
-			var t: float = now - _kick_start_time
-			_football.global_position = _kick_start_pos + _kick_velocity / BALL_DAMP * (1.0 - exp(-BALL_DAMP * t))
-			_football.linear_velocity = Vector2.ZERO
-		else:
-			_kick_start_time = -1.0
-			var ball_lead: float = 0.0 if _latest_football[4] else lead
-			_follow(_football, _latest_football[0] + _latest_football[3] * ball_lead, _latest_football[1], k)
+		_update_ball(now, lead, k)
+
+func _update_ball(now: float, lead: float, k: float) -> void:
+	var server_ball_frozen: bool = _latest_football[4]
+	var own_ok: bool = _own_unit != null and is_instance_valid(_own_unit) and not _own_unit.freeze
+	if own_ok and not server_ball_frozen:
+		var reach: float = _own_unit.radius + _football.radius + BALL_OWN_MARGIN
+		if _own_unit.global_position.distance_to(_football.global_position) < reach:
+			_ball_local_until = now + maxf(0.15, _rtt + 0.08)
+	var local: bool = own_ok and not server_ball_frozen and now < _ball_local_until
+	if local:
+		if not _ball_was_local:
+			# Uebergang: lokal mit der (hochgerechneten) Server-Geschwindigkeit weiterrollen.
+			_football.freeze = false
+			_football.linear_velocity = _latest_football[3]
+		_ball_was_local = true
+		_own_unit.ball_locally_owned = true
+		return
+	if _own_unit and is_instance_valid(_own_unit):
+		_own_unit.ball_locally_owned = false
+	_ball_was_local = false
+	# Sonst reine Anzeige: als kinematisches Hindernis (wird nicht lokal weggeschubst).
+	_football.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
+	_football.freeze = true
+	var ball_lead: float = 0.0 if server_ball_frozen else lead
+	_follow(_football, _latest_football[0] + _latest_football[3] * ball_lead, _latest_football[1], k)
 
 ## Fremde Spieler: zwischen den zwei Snapshots um (jetzt - OPPONENT_INTERP_DELAY) interpolieren.
-func _show_opponents(now: float) -> void:
+func _show_opponents(now: float, lead: float) -> void:
 	if _snapshots.is_empty():
 		return
 	var render_time: float = now - OPPONENT_INTERP_DELAY
@@ -182,21 +204,20 @@ func _show_opponents(now: float) -> void:
 		var from: Array = older_by_id.get(entry[0], entry)
 		var a: Vector2 = from[1]
 		var b: Vector2 = entry[1]
-		node.global_position = b if a.distance_to(b) > TELEPORT_DISTANCE else a.lerp(b, t)
+		var shown: Vector2 = b if a.distance_to(b) > TELEPORT_DISTANCE else a.lerp(b, t)
+		# Nah an der eigenen Figur (Zweikampf, Schieben): auf "jetzt" hochrechnen, damit beide
+		# zur selben Zeit gezeigt werden - sonst kaempft die eigene Vorhersage gegen eine
+		# veraltete Gegnerposition. Weit weg: weiche, leicht verzoegerte Anzeige.
+		var latest: Array = _latest_by_id.get(entry[0], entry)
+		if _own_unit and is_instance_valid(_own_unit) and not latest[4]:
+			var contact: float = _own_unit.radius + node.radius
+			var w: float = clampf(1.0 - (_own_unit.global_position.distance_to(shown) - contact) / 90.0, 0.0, 1.0)
+			if w > 0.0:
+				shown = shown.lerp(latest[1] + latest[3] * lead, w)
+		node.global_position = shown
 		node.rotation = lerp_angle(from[2], entry[2], t)
 		node.linear_velocity = Vector2.ZERO
 		node.angular_velocity = 0.0
-
-## Von net_player_channel.gd beim Schuss-Klick: Ball lokal sofort losfliegen lassen. Haelt so
-## lange, bis die Server-Bestaetigung (ca. ein Ping) da sein muesste, dann uebernimmt wieder
-## der Server-Ball - stimmt der Schuss, sitzt der dann praktisch an derselben Stelle.
-func predict_kick(kick_velocity: Vector2) -> void:
-	if _football == null or _latest_football.size() < 5:
-		return
-	_kick_start_pos = _football.global_position
-	_kick_velocity = _latest_football[3] + kick_velocity
-	_kick_start_time = Time.get_ticks_msec() / 1000.0
-	_kick_duration = clampf(_rtt + 0.06, 0.06, 0.3)
 
 func _follow(node: Node, target: Vector2, rot: float, k: float) -> void:
 	if node.global_position.distance_to(target) > TELEPORT_DISTANCE:
@@ -325,11 +346,10 @@ func _rebuild_unit_cache() -> void:
 		if "control_mode" in unit and unit.control_mode == "predicted":
 			_own_unit = unit
 			_own_unit_id = unit.unit_id
-	# Fremde Spieler werden leicht zeitversetzt (interpoliert) gezeigt - lokale Zusammenstoesse
-	# mit dieser Vergangenheits-Position wuerden die eigene Figur falsch wegschubsen. Die
-	# rechnet deshalb nur der Server. Mit dem Ball (auf "jetzt" hochgerechnet) bleibt die
-	# lokale Kollision, damit er sofort sichtbar reagiert.
-	if _own_unit:
-		for unit in _unit_by_id.values():
-			if unit != _own_unit:
-				_own_unit.add_collision_exception_with(unit)
+	# Fremde Spieler sind auf dem Client feste (kinematische) Hindernisse: die eigene Figur
+	# prallt an ihnen ab statt hineinzufahren, schubst sie aber lokal nicht weg - wohin sie
+	# wirklich geschoben werden, entscheidet der Server.
+	for unit in _unit_by_id.values():
+		if unit != _own_unit:
+			unit.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
+			unit.freeze = true

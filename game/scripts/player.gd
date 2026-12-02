@@ -66,6 +66,8 @@ var net_ack_tick: int = 0
 ## Nur "predicted" (Client): eigener Tick-Zaehler + Positionsverlauf {tick: Position}.
 var predict_tick: int = 0
 var predict_history: Dictionary = {}
+## Nur "predicted": wird von server_broadcast.gd gesetzt, solange der Ball lokal simuliert wird.
+var ball_locally_owned: bool = false
 
 func _physics_process(delta: float) -> void:
 	move_direction = Vector2.ZERO
@@ -84,13 +86,30 @@ func _physics_process(delta: float) -> void:
 			queue_redraw()
 		if freeze:
 			return
-		# Nur Bewegung + Dash vorhersagen. Ballkontakt/Schuss entscheidet allein der Server.
 		predict_tick += 1
 		predict_history[predict_tick] = global_position
 		predict_history.erase(predict_tick - 240)
 		move_direction = _read_local_input()
-		move(move_direction)
+		# Exakt dieselbe Logik wie lokal/auf dem Server (inkl. langsamerem Dribbeln), damit die
+		# Vorhersage nicht vom Server abweicht.
+		if was_touching_ball:
+			var orig_start: float = start_speed
+			var orig_max: float = max_speed
+			start_speed *= dribble_speed_multiplier
+			max_speed *= dribble_speed_multiplier
+			move(move_direction)
+			start_speed = orig_start
+			max_speed = orig_max
+		else:
+			move(move_direction)
 		_process_dash(delta)
+		# Ist der Ball gerade lokal "unser" (nah dran, siehe server_broadcast.gd), werden
+		# Dribbeln, Annahme und Schuss sofort lokal gerechnet - der Server bestaetigt.
+		if ball_locally_owned:
+			_handle_ball_contact(delta)
+			_process_shoot_request(delta)
+		else:
+			was_touching_ball = false
 		return
 
 	if freeze:

@@ -32,14 +32,14 @@ func _input(event: InputEvent) -> void:
 		# geht per RPC an den Server, der sie wie einen lokalen Klick behandelt.
 		_player.shoot_flash_timer = _player.shoot_ring_flash_duration
 		_player.queue_redraw()
-		# Schuss sofort lokal anzeigen (Ball fliegt gleich los), der Server bestaetigt.
-		if _player.control_mode == "predicted" and not _player.freeze and _player.is_near_ball():
-			var broadcast: Node = get_tree().get_first_node_in_group("server_broadcast")
-			if broadcast:
-				var dir: Vector2 = (_player.football.global_position - _player.global_position).normalized()
-				broadcast.predict_kick(dir * _player.kick_impulse / _player.football.mass)
+		# Schuss lokal genauso anfordern wie offline (player.gd fuehrt ihn aus, sobald der Ball in
+		# Reichweite ist) - der Server bekommt parallel dieselbe Aktion.
+		if _player.control_mode == "predicted" and not _player.freeze:
+			_player.shoot_request_timer = _player.shoot_request_buffer
 		_player.rpc_id(1, "submit_action", PlayerAction.SHOOT)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		if _player.control_mode == "predicted":
+			_player.trap_timer = _player.trap_buffer_time
 		_player.rpc_id(1, "submit_action", PlayerAction.TRAP)
 	elif event is InputEventKey and event.physical_keycode == KEY_SPACE and event.pressed and not event.echo:
 		# Dash sofort lokal (vorhergesagt) und parallel an den Server.
