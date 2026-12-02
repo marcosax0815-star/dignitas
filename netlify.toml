@@ -1,0 +1,9 @@
+# Netlify: veroeffentlicht den Ordner "site" (das Spiel direkt auf der Startseite).
+[build]
+  publish = "site"
+
+# Nach jedem Update sofort die neue Spielversion laden (kein alter Cache).
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
