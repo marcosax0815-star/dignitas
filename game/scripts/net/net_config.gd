@@ -8,9 +8,10 @@ extends RefCounted
 ## (siehe DEPLOYMENT.md).
 ## Schaltet den Multiplayer-Button im Hauptmenue frei. Erst auf true setzen, wenn ein
 ## erreichbarer Online-Server laeuft (sonst sucht der Button ins Leere).
-const ONLINE_ENABLED: bool = false
-const USE_TLS_PROXY: bool = false
-const PUBLIC_HOST: String = "127.0.0.1"
+const ONLINE_ENABLED: bool = true
+const USE_TLS_PROXY: bool = true
+## Online-Server auf Railway (Projekt "dignitas", Settings -> Networking).
+const PUBLIC_HOST: String = "dignitas-production-02727ada.up.railway.app"
 ## Nur fuer lokale Tests des Server-Containers (server/, Dockerfile): gleiche Proxy-Pfade wie
 ## im echten Betrieb, aber unverschluesselt (ws://), weil lokal kein TLS davor sitzt.
 const PROXY_WITHOUT_TLS: bool = false
@@ -32,8 +33,10 @@ static func matchmaking_url() -> String:
 ## verbindet. host/port kommen vom Matchmaking-Server (dessen public_host/Port-Pool) -
 ## im TLS-Fall wird der Port als Pfad ueber den nginx-Reverse-Proxy geroutet, siehe DEPLOYMENT.md.
 static func match_server_url(host: String, port: int) -> String:
+	# Hinter dem Proxy laufen Matchmaking und Match-Server unter derselben oeffentlichen
+	# Adresse - die vom Server gemeldete Adresse wird dann nicht gebraucht.
 	if USE_TLS_PROXY:
-		return "wss://%s/match/%d/" % [host, port]
+		return "wss://%s/match/%d/" % [PUBLIC_HOST, port]
 	if PROXY_WITHOUT_TLS:
 		return "ws://%s/match/%d/" % [host, port]
 	return "ws://%s:%d" % [host, port]
