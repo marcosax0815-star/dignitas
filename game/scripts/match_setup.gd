@@ -161,7 +161,12 @@ func _spawn_online_player(pos: Vector2, own_goal_x: float, target_goal_x: float,
 	instance.target_goal_x = target_goal_x
 	instance.unit_id = slot
 	instance.color = tint
-	instance.control_mode = "remote_input" if is_server else "replicated"
+	if is_server:
+		instance.control_mode = "remote_input"
+	elif is_local:
+		instance.control_mode = "predicted"
+	else:
+		instance.control_mode = "replicated"
 
 	var camera: Camera2D = instance.get_node("Camera2D")
 	if is_local:

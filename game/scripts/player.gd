@@ -40,7 +40,10 @@ extends BallUnit
 ## DEDICATED_SERVER: diese Einheit wird mit der zuletzt per submit_move/submit_action-RPC
 ## empfangenen Eingabe eines fremden Peers simuliert - sonst laeuft exakt dieselbe Logik wie
 ## lokal) | "replicated" (nur ONLINE_CLIENT: reine Anzeige, Position kommt per Server-
-## Snapshot, kein lokales move()). Wird von match_setup.gd bei Online-Matches gesetzt.
+## Snapshot, kein lokales move()) | "predicted" (nur ONLINE_CLIENT, die EIGENE Einheit:
+## bewegt sich sofort lokal auf Tastendruck, ohne auf den Server zu warten - server_broadcast.gd
+## korrigiert sanft, falls die lokale Position zu weit von der des Servers abweicht).
+## Wird von match_setup.gd bei Online-Matches gesetzt.
 @export var control_mode: String = "local"
 
 var move_direction: Vector2 = Vector2.ZERO
@@ -64,6 +67,19 @@ func _physics_process(delta: float) -> void:
 		if shoot_flash_timer > 0.0:
 			shoot_flash_timer = maxf(0.0, shoot_flash_timer - delta)
 			queue_redraw()
+		return
+
+	if control_mode == "predicted":
+		if shoot_flash_timer > 0.0:
+			shoot_flash_timer = maxf(0.0, shoot_flash_timer - delta)
+			queue_redraw()
+		if freeze:
+			return
+		# Nur Bewegung + Dash vorhersagen. Ballkontakt/Schuss entscheidet allein der Server
+		# (sonst wuerde der lokal angestossene Ball beim naechsten Snapshot zurueckspringen).
+		move_direction = _read_local_input()
+		move(move_direction)
+		_process_dash(delta)
 		return
 
 	if freeze:

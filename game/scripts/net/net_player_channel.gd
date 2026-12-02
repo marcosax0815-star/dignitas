@@ -31,4 +31,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_player.rpc_id(1, "submit_action", PlayerAction.TRAP)
 	elif event is InputEventKey and event.physical_keycode == KEY_SPACE and event.pressed and not event.echo:
+		# Dash sofort lokal (vorhergesagt) und parallel an den Server.
+		if _player.control_mode == "predicted" and not _player.freeze:
+			_player._try_dash()
 		_player.rpc_id(1, "submit_action", PlayerAction.DASH)
