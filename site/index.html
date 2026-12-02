@@ -92,7 +92,27 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-
+<script>
+// Eigene Besuche nicht zaehlen: einmal die Seite mit #nicht-zaehlen aufrufen (#wieder-zaehlen hebt es auf).
+(function () {
+  var msg = null;
+  try {
+    if (location.hash === "#nicht-zaehlen") { localStorage.setItem("umami.disabled", "1"); msg = "Deine Besuche werden ab jetzt nicht mehr gezählt."; }
+    if (location.hash === "#wieder-zaehlen") { localStorage.removeItem("umami.disabled"); msg = "Deine Besuche werden wieder gezählt."; }
+  } catch (e) {}
+  if (msg) {
+    history.replaceState(null, "", location.pathname);
+    addEventListener("DOMContentLoaded", function () {
+      var d = document.createElement("div");
+      d.textContent = msg;
+      d.style.cssText = "position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;background:#fff;color:#000;font:600 14px system-ui,sans-serif;padding:10px 16px;border-radius:8px";
+      document.body.appendChild(d);
+      setTimeout(function () { d.remove(); }, 4000);
+    });
+  }
+})();
+</script>
+<script defer src="https://cloud.umami.is/script.js" data-website-id="e00643ae-ee19-4f8f-b991-cc4d58d57d32" data-domains="play-dignitas.netlify.app"></script>
 	</head>
 	<body>
 		<canvas id="canvas">
