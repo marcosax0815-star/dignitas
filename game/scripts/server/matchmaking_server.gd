@@ -1,0 +1,219 @@
+extends Node
+
+## Dauerhaft laufender Prozess (siehe DEPLOYMENT.md/systemd-Unit). Zwei getrennte Listener:
+##
+## - ws_listen_port: WebSocket/JSON, fuer alle Spieler-Clients (Browser UND native Builds -
+##   seit dem Browser-Support laeuft auch main_menu.gd komplett ueber WebSocket). Reine
+##   Warteschlangen-Logik, keine Tick-Simulation. Wird von nginx als wss:// nach aussen
+##   gespiegelt (siehe DEPLOYMENT.md).
+## - listen_port: rohes TCP/JSON (NetMessage-Framing), ausschliesslich fuer den internen
+##   "match_alive"-Rueckkanal von frisch gespawnten Match-Server-Prozessen. Laeuft immer
+##   localhost-zu-localhost auf demselben Host, nie ueber das Internet/den Browser - bleibt
+##   deshalb bewusst beim einfacheren rohen TCP.
+##
+## Paart Spieler nach Modus FIFO und startet bei genug Spielern automatisch einen dedizierten
+## Match-Server-Prozess (scenes/server/DedicatedMatchServer.tscn) auf einem freien Port.
+
+@export var listen_port: int = 7777
+@export var ws_listen_port: int = 7778
+@export var poll_interval: float = 0.05
+## Wie lange ein gespawnter Match-Server Zeit hat, sich per "match_alive" zurueckzumelden,
+## bevor er als fehlgeschlagen gilt und der Port wieder freigegeben wird.
+@export var spawn_confirm_timeout: float = 10.0
+## Fuer echte Deployments durch die tatsaechliche Domain/VPS-IP ersetzen (per --public-host=
+## CLI-Argument, siehe _apply_cli_overrides) - localhost ist nur fuer lokale Tests richtig.
+@export var public_host: String = "127.0.0.1"
+
+var _internal_server := TCPServer.new()
+var _ws_server := TCPServer.new()
+
+## Verbindungen auf dem internen match_alive-Kanal: {peer, reader}.
+var _internal_clients: Array = []
+## Verbundene, noch nicht gematchte WebSocket-Clients. Jeder Eintrag: {ws, mode, uid}.
+var _clients: Array = []
+var queue_1v1: Array = []
+var queue_2v2: Array = []
+var _port_pool := PortPool.new()
+## Gespawnte, noch laufende Matches: {match_id, pid, port, mode, spawn_time, confirmed}.
+var _spawned_matches: Array = []
+
+var _godot_executable: String = OS.get_executable_path()
+var _project_path: String = ProjectSettings.globalize_path("res://")
+
+func _ready() -> void:
+	_apply_cli_overrides()
+	var err_internal: Error = _internal_server.listen(listen_port)
+	var err_ws: Error = _ws_server.listen(ws_listen_port)
+	print("matchmaking_server: internal(match_alive) auf Port ", listen_port, " err=", err_internal,
+		" | client(WebSocket) auf Port ", ws_listen_port, " err=", err_ws)
+
+	var timer := Timer.new()
+	timer.wait_time = poll_interval
+	timer.autostart = true
+	timer.timeout.connect(_poll)
+	add_child(timer)
+
+func _apply_cli_overrides() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--port="):
+			listen_port = int(arg.substr(7))
+		elif arg.begins_with("--ws-port="):
+			ws_listen_port = int(arg.substr(10))
+		elif arg.begins_with("--public-host="):
+			public_host = arg.substr(14)
+
+func _poll() -> void:
+	_poll_internal_server()
+	_poll_ws_clients()
+	_try_pair("1v1", queue_1v1, 2)
+	_try_pair("2v2", queue_2v2, 4)
+	_poll_spawned_matches()
+
+## match_alive-Rueckkanal: unveraendertes rohes TCP/NetMessage-Framing.
+func _poll_internal_server() -> void:
+	while _internal_server.is_connection_available():
+		var conn: StreamPeerTCP = _internal_server.take_connection()
+		_internal_clients.append({"peer": conn, "reader": NetMessage.Reader.new()})
+
+	for i in range(_internal_clients.size() - 1, -1, -1):
+		var client: Dictionary = _internal_clients[i]
+		var peer: StreamPeerTCP = client.peer
+		peer.poll()
+		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			_internal_clients.remove_at(i)
+			continue
+		var available: int = peer.get_available_bytes()
+		if available > 0:
+			var chunk: PackedByteArray = peer.get_data(available)[1]
+			var messages: Array = client.reader.feed(chunk)
+			for msg in messages:
+				_handle_internal_message(client, msg)
+
+func _handle_internal_message(client: Dictionary, msg: Dictionary) -> void:
+	if msg.get("type", "") == "match_alive":
+		var match_id: String = msg.get("match_id", "")
+		for m in _spawned_matches:
+			if m.match_id == match_id:
+				m.confirmed = true
+				print("matchmaking_server: match ", match_id, " bestaetigt lebendig")
+		client.peer.disconnect_from_host()
+
+## Spieler-Clients: WebSocket-Handshake ueber die rohe TCP-Verbindung, danach Text-Frames
+## mit demselben JSON-Vokabular wie zuvor (find_match/searching/match_found/...).
+func _poll_ws_clients() -> void:
+	while _ws_server.is_connection_available():
+		var conn: StreamPeerTCP = _ws_server.take_connection()
+		var ws := WebSocketPeer.new()
+		ws.accept_stream(conn)
+		_clients.append({"ws": ws})
+
+	for i in range(_clients.size() - 1, -1, -1):
+		var client: Dictionary = _clients[i]
+		var ws: WebSocketPeer = client.ws
+		ws.poll()
+		var state: int = ws.get_ready_state()
+		if state == WebSocketPeer.STATE_CLOSED:
+			queue_1v1.erase(client)
+			queue_2v2.erase(client)
+			_clients.remove_at(i)
+			continue
+		if state != WebSocketPeer.STATE_OPEN or client.get("done", false):
+			continue
+		while ws.get_available_packet_count() > 0:
+			var parsed: Variant = JSON.parse_string(ws.get_packet().get_string_from_utf8())
+			if parsed is Dictionary:
+				_handle_message(client, parsed)
+
+func _handle_message(client: Dictionary, msg: Dictionary) -> void:
+	var type: String = msg.get("type", "")
+	if type == "find_match":
+		var mode: String = msg.get("mode", "1v1")
+		client["uid"] = msg.get("player_uid", "anon")
+		var queue: Array = queue_2v2 if mode == "2v2" else queue_1v1
+		if not queue.has(client):
+			queue.append(client)
+		_send(client.ws, {"type": "searching"})
+	elif type == "cancel_search":
+		queue_1v1.erase(client)
+		queue_2v2.erase(client)
+		_send(client.ws, {"type": "search_cancelled"})
+
+func _send(ws: WebSocketPeer, data: Dictionary) -> void:
+	ws.send_text(JSON.stringify(data))
+
+func _try_pair(mode: String, queue: Array, needed: int) -> void:
+	while queue.size() >= needed:
+		var matched: Array = []
+		for i in range(needed):
+			matched.append(queue.pop_front())
+		_spawn_match(mode, matched)
+
+## Reserviert einen Port, generiert pro Spieler ein Einmal-Token, startet den dedizierten
+## Server per OS.create_process() mit allen Slot/Token/Team-Daten als CLI-Argumente und
+## schickt jedem Client seine match_found-Antwort.
+func _spawn_match(mode: String, clients: Array) -> void:
+	var port: int = _port_pool.allocate()
+	if port == -1:
+		for c in clients:
+			_send(c.ws, {"type": "error", "reason": "server_full"})
+			# Nicht sofort erase()/close(): send_text() puffert nur, das eigentliche
+			# Rausschreiben passiert erst beim naechsten poll() in _poll_ws_clients() - der
+			# Client bleibt bewusst noch in _clients, bis er sich selbst trennt (STATE_CLOSED-
+			# Zweig raeumt dann auf), sonst ginge die gepufferte Nachricht verloren.
+			c["done"] = true
+		return
+
+	var match_id: String = str(Time.get_ticks_usec()) + "-" + str(port)
+	# Team-Reihenfolge folgt match_setup.gd's bestehendem Slot-Layout: Slot 0/1 = linkes Team,
+	# Slot 2/3 = rechtes Team (bei 1v1 nur Slot 0/1, je ein Team).
+	var teams: Array = ["left", "left", "right", "right"] if mode == "2v2" else ["left", "right"]
+
+	var args := PackedStringArray([
+		"--headless", "--path", _project_path,
+		"res://scenes/server/DedicatedMatchServer.tscn",
+		"--", "--server-port=%d" % port, "--mode=%s" % mode, "--match-id=%s" % match_id,
+	])
+	for i in range(clients.size()):
+		var token: String = Crypto.new().generate_random_bytes(16).hex_encode()
+		clients[i]["token"] = token
+		clients[i]["slot"] = i
+		clients[i]["team"] = teams[i]
+		args.append("--slot%d-token=%s" % [i, token])
+
+	var pid: int = OS.create_process(_godot_executable, args, false)
+	print("matchmaking_server: Match ", match_id, " gespawnt, pid=", pid, " port=", port)
+
+	_spawned_matches.append({
+		"match_id": match_id, "pid": pid, "port": port, "mode": mode,
+		"spawn_time": Time.get_ticks_msec() / 1000.0, "confirmed": false,
+	})
+
+	for c in clients:
+		_send(c.ws, {
+			"type": "match_found",
+			"server_host": public_host,
+			"server_port": port,
+			"slot": c.slot,
+			"team": c.team,
+			"token": c.token,
+		})
+		# Nicht sofort erase()/close(): send_text() puffert nur, das eigentliche Rausschreiben
+		# passiert erst beim naechsten poll() in _poll_ws_clients() - der Client bleibt bewusst
+		# noch in _clients (mit done=true, damit er nicht nochmal gematcht wird), bis er sich
+		# selbst trennt (STATE_CLOSED-Zweig raeumt dann auf).
+		c["done"] = true
+
+func _poll_spawned_matches() -> void:
+	for i in range(_spawned_matches.size() - 1, -1, -1):
+		var m: Dictionary = _spawned_matches[i]
+		if not OS.is_process_running(m.pid):
+			print("matchmaking_server: Match ", m.match_id, " Prozess beendet, Port ", m.port, " freigegeben")
+			_port_pool.release(m.port)
+			_spawned_matches.remove_at(i)
+			continue
+		var age: float = Time.get_ticks_msec() / 1000.0 - m.spawn_time
+		if not m.confirmed and age > spawn_confirm_timeout:
+			print("matchmaking_server: Match ", m.match_id, " hat sich nicht rechtzeitig gemeldet, wird beendet")
+			OS.kill(m.pid)
+			_port_pool.release(m.port)
+			_spawned_matches.remove_at(i)

@@ -1,0 +1,138 @@
+extends CanvasLayer
+
+signal replay_skip_requested
+signal leave_game_requested
+
+@onready var scoreboard: Node2D = $Scoreboard
+@onready var match_timer: Node2D = $MatchTimer
+@onready var match_result_label: Label = $MatchResultLabel
+@onready var countdown_label: Label = $CountdownLabel
+@onready var charge_bar: ProgressBar = $ChargeBar
+@onready var replay_skip_button: Button = $ReplaySkipButton
+@onready var rec_indicator: Control = $RecIndicator
+@onready var dash_indicator: Node2D = $DashIndicator
+@onready var menu_button: Button = $MenuButton
+@onready var leave_menu_panel: Panel = $LeaveMenuPanel
+@onready var leave_game_button: Button = $LeaveMenuPanel/LeaveGameButton
+@onready var menu_back_button: Button = $LeaveMenuPanel/MenuBackButton
+@onready var options_button: Button = $LeaveMenuPanel/OptionsButton
+@onready var options_panel: Panel = $OptionsPanel
+@onready var controls_button: Button = $OptionsPanel/ControlsButton
+@onready var options_back_button: Button = $OptionsPanel/OptionsBackButton
+@onready var controls_panel: Panel = $ControlsPanel
+@onready var controls_back_button: Button = $ControlsPanel/ControlsBackButton
+@onready var stats_overlay: Panel = $StatsOverlay
+
+func _ready() -> void:
+	match_result_label.visible = false
+	replay_skip_button.visible = false
+	replay_skip_button.pressed.connect(func() -> void: replay_skip_requested.emit())
+
+	leave_menu_panel.visible = false
+	options_panel.visible = false
+	controls_panel.visible = false
+	stats_overlay.visible = false
+	menu_button.pressed.connect(_on_menu_button_pressed)
+	leave_game_button.pressed.connect(func() -> void: leave_game_requested.emit())
+	menu_back_button.pressed.connect(_hide_all_menu_panels)
+	options_button.pressed.connect(_show_panel.bind(options_panel))
+	options_back_button.pressed.connect(_show_panel.bind(leave_menu_panel))
+	controls_button.pressed.connect(_on_controls_button_pressed)
+	controls_back_button.pressed.connect(_show_panel.bind(options_panel))
+
+## Enter/Numpad-Enter öffnet (und schließt, bei erneutem Drücken) das Menü - fest verdrahtet
+## statt über ControlsManager, da es kein Gameplay-, sondern ein Menü-Shortcut ist. Zählt
+## als "unhandled", damit ein aktives Rebind im Steuerung-Panel (das die Taste selbst zuerst
+## per _input() abfängt) Vorrang hat.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER:
+			_on_menu_button_pressed()
+
+## Tab zeigt Tore/Vorlagen/Paraden/Ping, solange sie gehalten wird - bewusst in _input() statt
+## _unhandled_input(): Tab wird sonst von Godots eingebauter Fokus-Weiterschaltung zwischen
+## Buttons abgefangen, bevor es _unhandled_input() ueberhaupt erreicht.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.echo and event.physical_keycode == KEY_TAB:
+		stats_overlay.visible = event.pressed
+		if event.pressed:
+			stats_overlay.refresh()
+		get_viewport().set_input_as_handled()
+
+func _process(_delta: float) -> void:
+	if stats_overlay.visible:
+		stats_overlay.refresh()
+
+func _on_menu_button_pressed() -> void:
+	if leave_menu_panel.visible or options_panel.visible or controls_panel.visible:
+		_hide_all_menu_panels()
+	else:
+		leave_menu_panel.visible = true
+
+func _on_controls_button_pressed() -> void:
+	if controls_panel.has_method("refresh"):
+		controls_panel.refresh()
+	_show_panel(controls_panel)
+
+## Blendet genau eines der drei Menü-Panels ein, die anderen aus - sie belegen denselben
+## Platz auf dem Bildschirm und sollen sich gegenseitig ausschliessen.
+func _show_panel(panel: Panel) -> void:
+	leave_menu_panel.visible = panel == leave_menu_panel
+	options_panel.visible = panel == options_panel
+	controls_panel.visible = panel == controls_panel
+
+func _hide_all_menu_panels() -> void:
+	leave_menu_panel.visible = false
+	options_panel.visible = false
+	controls_panel.visible = false
+
+func set_score(player_score: int, ai_score: int) -> void:
+	scoreboard.set_score(player_score, ai_score)
+
+func set_match_time(seconds: float) -> void:
+	match_timer.set_time_remaining(seconds)
+
+func set_match_overtime_elapsed(seconds: float) -> void:
+	match_timer.set_overtime_elapsed(seconds)
+
+func show_match_result(player_won: bool) -> void:
+	show_banner("SPIELER GEWINNT!" if player_won else "KI GEWINNT!")
+
+## Fuer grosse Ankuendigungstexte in der Dignitas-Schriftart (Orbitron) - z.B. "VERLÄNGERUNG!".
+## Anders als show_countdown() (die nur fuer einzelne, riesige Ziffern gedacht ist und laengere
+## Texte ueber den Bildschirmrand hinaus schieben wuerde).
+func show_banner(text: String) -> void:
+	match_result_label.text = text
+	match_result_label.visible = true
+
+func hide_banner() -> void:
+	match_result_label.visible = false
+
+func show_countdown(text: String) -> void:
+	countdown_label.text = text
+	countdown_label.visible = true
+
+func hide_countdown() -> void:
+	countdown_label.visible = false
+
+func set_charge(ratio: float) -> void:
+	charge_bar.value = ratio
+	charge_bar.visible = ratio > 0.0
+
+func show_replay_skip() -> void:
+	replay_skip_button.visible = true
+
+func hide_replay_skip() -> void:
+	replay_skip_button.visible = false
+
+func show_recording_badge() -> void:
+	rec_indicator.visible = true
+
+func hide_recording_badge() -> void:
+	rec_indicator.visible = false
+
+func hide_dash_indicator() -> void:
+	dash_indicator.visible = false
+
+func show_dash_indicator() -> void:
+	dash_indicator.visible = true

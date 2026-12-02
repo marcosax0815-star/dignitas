@@ -1,0 +1,224 @@
+extends Node
+
+## Wie viele Sekunden Vergangenheit nach einem Tor als Wiederholung gezeigt werden.
+@export var replay_duration: float = 5.0
+## Wie lange nach einem Tor noch normal weitergespielt werden kann (nichts wird eingefroren),
+## bevor die Wiederholung startet.
+@export var post_goal_pause: float = 2.5
+## Wie lange am Ende der Wiederholung (= Tor-Moment) noch die Explosion gezeigt wird, bevor
+## es weitergeht.
+@export var replay_end_hold: float = 1.7
+## Gesamtdauer eines Matches (4 Minuten). Bei Gleichstand nach Ablauf geht es in eine
+## Sudden-Death-Verlaengerung (naechstes Tor entscheidet), sonst gewinnt, wer mehr Tore hat.
+@export var match_duration: float = 240.0
+
+const GOAL_EXPLOSION_SCENE: PackedScene = preload("res://scenes/GoalExplosion.tscn")
+
+var score_player: int = 0
+var score_ai: int = 0
+var round_transitioning: bool = false
+## "regulation" (normale Spielzeit laeuft), "overtime" (Sudden-Death, naechstes Tor gewinnt)
+## oder "finished" (Match vorbei, keine weiteren Tore/Zeit-Updates mehr).
+var match_phase: String = "regulation"
+var match_time_remaining: float = 0.0
+## Nur waehrend match_phase == "overtime" hochgezaehlt, fuer die "+m:ss"-Anzeige im HUD.
+var overtime_elapsed: float = 0.0
+## Wer zuletzt getroffen hat - in der Verlaengerung entscheidet genau dieses Tor sofort den
+## Sieger, deshalb muss on_goal_scored() sich das merken, bevor die Wiederholung startet.
+var _last_scoring_player: String = ""
+## Instanzvariable statt lokaler Closure-Variable: GDScript-Lambdas erfassen lokale Werttypen
+## (bool etc.) als Kopie, nicht als Referenz - eine lokale "skip_requested"-Variable, die die
+## Lambda setzt, waere fuer die aeussere Funktion nie sichtbar gewesen.
+var _replay_skip_requested: bool = false
+
+@onready var football: Football = get_tree().get_first_node_in_group("football") as Football
+@onready var hud: Node = get_node("../HUD")
+@onready var replay_recorder: Node = get_node_or_null("../ReplayRecorder")
+@onready var replay_controller: Node = get_node_or_null("../ReplayController")
+
+func _ready() -> void:
+	add_to_group("game_manager")
+	match_time_remaining = match_duration
+	call_deferred("update_hud")
+	call_deferred("_refresh_match_time_display")
+	if hud:
+		hud.leave_game_requested.connect(_on_leave_game_requested)
+
+## Die Spielzeit laeuft nur waehrend regulaerer, ungestoerter Spielzeit weiter - waehrend ein
+## Tor-Wiederholung/Countdown laeuft (round_transitioning), bleibt sie stehen, damit ein Tor
+## kurz vor Ablauf nicht mit dem Zeitablauf um die Auswertung race-konditioniert.
+func _process(delta: float) -> void:
+	if round_transitioning or match_phase == "finished":
+		return
+	if match_phase == "regulation":
+		match_time_remaining = maxf(0.0, match_time_remaining - delta)
+		if hud and hud.has_method("set_match_time"):
+			hud.set_match_time(match_time_remaining)
+		if match_time_remaining <= 0.0:
+			_on_regulation_time_up()
+	elif match_phase == "overtime":
+		overtime_elapsed += delta
+		if hud and hud.has_method("set_match_overtime_elapsed"):
+			hud.set_match_overtime_elapsed(overtime_elapsed)
+
+func _refresh_match_time_display() -> void:
+	if hud and hud.has_method("set_match_time"):
+		hud.set_match_time(match_time_remaining)
+
+## Bei Gleichstand: Sudden-Death-Verlaengerung starten (naechstes Tor gewinnt). Sonst steht der
+## Sieger schon fest - Spielende sofort auswerten, ohne auf ein weiteres Tor zu warten.
+func _on_regulation_time_up() -> void:
+	round_transitioning = true
+	freeze_all(true)
+	if score_player == score_ai:
+		_start_overtime()
+	else:
+		_finish_match(score_player > score_ai)
+
+func _start_overtime() -> void:
+	match_phase = "overtime"
+	overtime_elapsed = 0.0
+	# show_banner() statt show_countdown(): laengerer Text in der Dignitas-Schriftart (Orbitron),
+	# show_countdown() ist nur fuer einzelne riesige Ziffern (3, 2, 1) gedacht und wuerde
+	# "VERLÄNGERUNG!" ueber den Bildschirmrand hinaus schieben.
+	if hud and hud.has_method("show_banner"):
+		hud.show_banner("VERLÄNGERUNG!")
+	await get_tree().create_timer(2.0).timeout
+	if hud and hud.has_method("hide_banner"):
+		hud.hide_banner()
+	reset_round()
+	await run_countdown()
+	freeze_all(false)
+	round_transitioning = false
+
+func _on_leave_game_requested() -> void:
+	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+
+func on_goal_scored(scoring_player: String) -> void:
+	if round_transitioning or match_phase == "finished":
+		return
+	round_transitioning = true
+	_last_scoring_player = scoring_player
+
+	if scoring_player == "player":
+		score_player += 1
+	else:
+		score_ai += 1
+	update_hud()
+	start_round_reset()
+
+func start_round_reset() -> void:
+	# Die Wiederholung soll exakt am Tor-Moment enden, nicht erst nach der Pause danach -
+	# deshalb wird der Ausschnitt SOFORT geschnappt, bevor noch weitergespielt wird.
+	var replay_frames: Array = []
+	if replay_recorder:
+		replay_frames = replay_recorder.get_recent_frames(replay_duration)
+
+	if post_goal_pause > 0.0:
+		await get_tree().create_timer(post_goal_pause).timeout
+
+	freeze_all(true)
+	await play_replay(replay_frames)
+
+	# In der Verlaengerung entscheidet dieses (gerade gefeierte) Tor sofort das Match - kein
+	# Ruecksetzen/Countdown mehr, es geht nicht weiter.
+	if match_phase == "overtime":
+		_finish_match(_last_scoring_player == "player")
+		return
+
+	reset_round()
+	await run_countdown()
+	freeze_all(false)
+	round_transitioning = false
+
+## Einheiten bleiben eingefroren (freeze_all(true) wurde bereits vorher aufgerufen, siehe
+## _on_regulation_time_up()/start_round_reset()) - das Match ist vorbei und laeuft nicht mehr
+## automatisch weiter. Der Menü-Button im HUD bleibt unabhaengig davon bedienbar.
+func _finish_match(player_won: bool) -> void:
+	match_phase = "finished"
+	if hud and hud.has_method("show_match_result"):
+		hud.show_match_result(player_won)
+
+## Spielt den beim Tor geschnappten Ausschnitt ab (Ball + Einheiten sind ueber
+## freeze_all(true) bereits eingefroren, die Wiedergabe setzt nur ihre Positionen direkt).
+## Ueberspringbar per Button unten links im HUD.
+func play_replay(frames: Array) -> void:
+	if replay_recorder == null or replay_controller == null or football == null:
+		return
+	if frames.size() < 2:
+		return
+
+	football.visible = true
+	var units: Array = replay_recorder.get_current_units()
+	replay_recorder.recording = false
+
+	if hud and hud.has_method("show_replay_skip"):
+		hud.show_replay_skip()
+	if hud and hud.has_method("show_recording_badge"):
+		hud.show_recording_badge()
+	if hud and hud.has_method("hide_dash_indicator"):
+		hud.hide_dash_indicator()
+	_replay_skip_requested = false
+	var on_skip := func() -> void:
+		_replay_skip_requested = true
+		replay_controller.skip()
+	if hud:
+		hud.replay_skip_requested.connect(on_skip, CONNECT_ONE_SHOT)
+
+	replay_controller.play(frames, units, football)
+	await replay_controller.finished
+
+	# Die Wiedergabe endet genau am Tor-Moment - hier nochmal die Explosion zeigen und kurz
+	# halten, statt einfach direkt zum Reset zu springen. Ueberspringbar wie der Rest.
+	if not _replay_skip_requested:
+		_spawn_replay_goal_effect()
+		var held: float = 0.0
+		while held < replay_end_hold and not _replay_skip_requested:
+			await get_tree().create_timer(0.1).timeout
+			held += 0.1
+
+	if hud:
+		if hud.replay_skip_requested.is_connected(on_skip):
+			hud.replay_skip_requested.disconnect(on_skip)
+		if hud.has_method("hide_replay_skip"):
+			hud.hide_replay_skip()
+		if hud.has_method("hide_recording_badge"):
+			hud.hide_recording_badge()
+		if hud.has_method("show_dash_indicator"):
+			hud.show_dash_indicator()
+	replay_recorder.recording = true
+
+## Zeigt am Ende der Wiederholung nochmal den Partikelausbruch an der (aufgezeichneten,
+## bereits korrekten) Ball-Position, damit man das Tor selbst nochmal sieht statt nur die
+## Anlaufphase davor.
+func _spawn_replay_goal_effect() -> void:
+	if football == null:
+		return
+	var explosion := GOAL_EXPLOSION_SCENE.instantiate()
+	explosion.position = football.global_position
+	football.get_parent().add_child(explosion)
+	football.visible = false
+
+func run_countdown() -> void:
+	for i in [3, 2, 1]:
+		if hud and hud.has_method("show_countdown"):
+			hud.show_countdown(str(i))
+		await get_tree().create_timer(1.0).timeout
+	if hud and hud.has_method("hide_countdown"):
+		hud.hide_countdown()
+
+func reset_round() -> void:
+	if football:
+		football.reset_to_start()
+	for unit in get_tree().get_nodes_in_group("units"):
+		unit.reset_to_start()
+
+func freeze_all(value: bool) -> void:
+	if football:
+		football.freeze = value
+	for unit in get_tree().get_nodes_in_group("units"):
+		unit.freeze = value
+
+func update_hud() -> void:
+	if hud and hud.has_method("set_score"):
+		hud.set_score(score_player, score_ai)

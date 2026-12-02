@@ -1,0 +1,173 @@
+extends Control
+
+@onready var title_label: Label = $TitleLabel
+@onready var play_offline_button: Button = $PlayOfflineButton
+@onready var multiplayer_button: Button = $MultiplayerButton
+@onready var options_button: Button = $OptionsButton
+@onready var mode_panel: Control = $ModePanel
+@onready var mode_1v1_button: Button = $ModePanel/Mode1v1Button
+@onready var mode_2v2_button: Button = $ModePanel/Mode2v2Button
+@onready var mode_3v3_button: Button = $ModePanel/Mode3v3Button
+@onready var back_button: Button = $ModePanel/BackButton
+@onready var options_panel: Panel = $OptionsPanel
+@onready var controls_button: Button = $OptionsPanel/ControlsButton
+@onready var options_back_button: Button = $OptionsPanel/OptionsBackButton
+@onready var controls_panel: Panel = $ControlsPanel
+@onready var controls_back_button: Button = $ControlsPanel/ControlsBackButton
+
+@onready var mp_mode_panel: Control = $MultiplayerModePanel
+@onready var mp_1v1_button: Button = $MultiplayerModePanel/Mp1v1Button
+@onready var mp_2v2_button: Button = $MultiplayerModePanel/Mp2v2Button
+@onready var mp_back_button: Button = $MultiplayerModePanel/MpBackButton
+
+@onready var searching_panel: Panel = $SearchingPanel
+@onready var searching_label: Label = $SearchingPanel/SearchingLabel
+@onready var search_cancel_button: Button = $SearchingPanel/SearchCancelButton
+@onready var matchmaking_client: Node = $MatchmakingClient
+
+## Verhindert, dass ein spaeter noch feuernder Verbindungs-Timeout nach einer bereits
+## erfolgreichen Verbindung faelschlich einen Fehler anzeigt.
+var _connect_resolved: bool = false
+
+func _ready() -> void:
+	mode_panel.visible = false
+	options_panel.visible = false
+	controls_panel.visible = false
+	mp_mode_panel.visible = false
+	searching_panel.visible = false
+
+	play_offline_button.pressed.connect(_on_play_offline_pressed)
+	mode_1v1_button.pressed.connect(_on_mode_selected.bind("1v1"))
+	mode_2v2_button.pressed.connect(_on_mode_selected.bind("2v2"))
+	mode_3v3_button.pressed.connect(_on_mode_selected.bind("3v3"))
+	back_button.pressed.connect(_on_back_pressed)
+	options_button.pressed.connect(_on_options_pressed)
+	controls_button.pressed.connect(_on_controls_pressed)
+	options_back_button.pressed.connect(_on_options_back_pressed)
+	controls_back_button.pressed.connect(_on_controls_back_pressed)
+
+	multiplayer_button.pressed.connect(_on_multiplayer_pressed)
+	mp_1v1_button.pressed.connect(_on_mp_mode_selected.bind("1v1"))
+	mp_2v2_button.pressed.connect(_on_mp_mode_selected.bind("2v2"))
+	mp_back_button.pressed.connect(_on_mp_back_pressed)
+	search_cancel_button.pressed.connect(_on_search_cancel_pressed)
+
+	matchmaking_client.search_status.connect(_on_search_status)
+	matchmaking_client.match_found.connect(_on_match_found)
+	matchmaking_client.search_failed.connect(_on_search_failed)
+
+	# Browser-Version ohne eigenen Online-Server (NetConfig zeigt noch auf localhost): der
+	# Multiplayer-Button wuerde nur ins Leere verbinden - deshalb bis zum Server-Start sperren.
+	if OS.has_feature("web") and not NetConfig.USE_TLS_PROXY:
+		multiplayer_button.disabled = true
+		multiplayer_button.text = "Multiplayer (bald)"
+
+func _hide_front_buttons() -> void:
+	title_label.visible = false
+	play_offline_button.visible = false
+	multiplayer_button.visible = false
+	options_button.visible = false
+
+func _show_front_buttons() -> void:
+	title_label.visible = true
+	play_offline_button.visible = true
+	multiplayer_button.visible = true
+	options_button.visible = true
+
+func _on_play_offline_pressed() -> void:
+	_hide_front_buttons()
+	mode_panel.visible = true
+
+func _on_back_pressed() -> void:
+	mode_panel.visible = false
+	_show_front_buttons()
+
+func _on_mode_selected(mode: String) -> void:
+	MatchConfig.mode = mode
+	# Verhindert, dass ein Online-State von einer frueheren Session (Prozess laeuft ueber
+	# Szenenwechsel hinweg weiter) in ein neues Offline-Match durchsickert.
+	MatchConfig.session_kind = MatchConfig.SessionKind.OFFLINE
+	get_tree().change_scene_to_file("res://scenes/Main.tscn")
+
+func _on_options_pressed() -> void:
+	_hide_front_buttons()
+	options_panel.visible = true
+
+func _on_options_back_pressed() -> void:
+	options_panel.visible = false
+	_show_front_buttons()
+
+func _on_controls_pressed() -> void:
+	if controls_panel.has_method("refresh"):
+		controls_panel.refresh()
+	options_panel.visible = false
+	controls_panel.visible = true
+
+func _on_controls_back_pressed() -> void:
+	controls_panel.visible = false
+	options_panel.visible = true
+
+func _on_multiplayer_pressed() -> void:
+	_hide_front_buttons()
+	mp_mode_panel.visible = true
+
+func _on_mp_back_pressed() -> void:
+	mp_mode_panel.visible = false
+	_show_front_buttons()
+
+func _on_mp_mode_selected(mode: String) -> void:
+	MatchConfig.mode = mode
+	mp_mode_panel.visible = false
+	searching_label.text = "Verbinde..."
+	searching_panel.visible = true
+	matchmaking_client.start_search(mode)
+
+func _on_search_status(text: String) -> void:
+	searching_label.text = text
+
+func _on_search_cancel_pressed() -> void:
+	matchmaking_client.cancel_search()
+	searching_panel.visible = false
+	_show_front_buttons()
+
+func _on_search_failed(reason: String) -> void:
+	searching_label.text = "Fehler bei der Suche (%s). Nochmal versuchen?" % reason
+
+## Bei match_found: eigene WebSocket-Verbindung zum zugewiesenen dedizierten Match-Server
+## aufbauen (WebSocket statt ENet, damit das auch im Browser-Export funktioniert). Der
+## Szenenwechsel passiert erst NACH erfolgreicher Verbindung, nicht schon beim Klick - so ist
+## net_auth.gd's authenticate-RPC in Main.tscn garantiert sofort nutzbar.
+func _on_match_found(host: String, port: int, slot: int, _team: String, token: String) -> void:
+	MatchConfig.online_server_host = host
+	MatchConfig.online_server_port = port
+	MatchConfig.online_slot = slot
+	MatchConfig.online_token = token
+	searching_label.text = "Verbinde mit Match-Server..."
+
+	var peer := WebSocketMultiplayerPeer.new()
+	var err: Error = peer.create_client(NetConfig.match_server_url(host, port))
+	if err != OK:
+		searching_label.text = "Verbindung zum Match-Server fehlgeschlagen (Fehler %d)." % err
+		return
+	multiplayer.multiplayer_peer = peer
+	_connect_resolved = false
+	multiplayer.connected_to_server.connect(_on_match_server_connected, CONNECT_ONE_SHOT)
+	multiplayer.connection_failed.connect(_on_match_server_connect_failed, CONNECT_ONE_SHOT)
+	var timeout := get_tree().create_timer(8.0)
+	timeout.timeout.connect(_on_match_server_connect_timeout)
+
+func _on_match_server_connected() -> void:
+	_connect_resolved = true
+	MatchConfig.session_kind = MatchConfig.SessionKind.ONLINE_CLIENT
+	get_tree().change_scene_to_file("res://scenes/Main.tscn")
+
+func _on_match_server_connect_failed() -> void:
+	_connect_resolved = true
+	searching_label.text = "Verbindung zum Match-Server fehlgeschlagen."
+
+func _on_match_server_connect_timeout() -> void:
+	if _connect_resolved:
+		return
+	_connect_resolved = true
+	multiplayer.multiplayer_peer = null
+	searching_label.text = "Zeitüberschreitung beim Verbinden zum Match-Server."

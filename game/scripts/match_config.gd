@@ -1,0 +1,65 @@
+extends Node
+
+## Vom Hauptmenü gesetzt, bevor zu Main.tscn gewechselt wird. "1v1", "2v2" oder "3v3".
+var mode: String = "1v1"
+
+## Basis-Groesse beider Maps relativ zur Original-Geometrie in Main.tscn (1.0 = Original,
+## 0.9 = 10% kleiner). Gilt fuer 1v1, 2v2 UND 3v3 gleichermassen.
+var global_map_scale: float = 1.0
+
+## Wie viel groesser die komplette Arena im 2v2-Modus zusaetzlich zu global_map_scale ist
+## (mehr Platz fuer 4 statt 2 Einheiten). Wird von arena_scaler.gd und match_setup.gd
+## gemeinsam genutzt, damit Feld-Geometrie und KI-Spawnpunkte immer zueinander passen.
+var arena_scale_2v2: float = 1.1
+
+## Nochmal 10% groesser als arena_scale_2v2 (1.1 * 1.1), fuer 6 statt 4 Einheiten im 3v3-Modus.
+var arena_scale_3v3: float = 1.21
+
+## OFFLINE = heutiges Verhalten (Mensch + KI, ein Prozess). DEDICATED_SERVER = dieser Prozess
+## IST der autoritative Match-Server ohne eigenen menschlichen Spieler (von
+## dedicated_server_bootstrap.gd gesetzt). ONLINE_CLIENT = dieser Prozess ist ein reiner
+## Client, der einem entfernten DEDICATED_SERVER-Prozess per Matchmaking zugewiesen wurde.
+enum SessionKind { OFFLINE, DEDICATED_SERVER, ONLINE_CLIENT }
+var session_kind: SessionKind = SessionKind.OFFLINE
+
+## Nur bei ONLINE_CLIENT gesetzt (vom Matchmaking-Client nach match_found): wohin/als wer
+## sich dieser Client mit dem zugewiesenen dedizierten Match-Server verbindet.
+var online_server_host: String = ""
+var online_server_port: int = 0
+var online_slot: int = 0
+var online_token: String = ""
+
+## Nur bei DEDICATED_SERVER gesetzt (von dedicated_server_bootstrap.gd aus den CLI-Argumenten):
+## Slot-Index -> erwartetes Einmal-Token, das ein frisch verbundener Peer beim Authentifizieren
+## vorweisen muss, bevor er diesem Slot zugeordnet wird.
+var dedicated_slot_tokens: Dictionary = {}
+## Nur bei DEDICATED_SERVER: eigene Match-ID (fuer die "match_alive"-Rueckmeldung an den
+## Matchmaking-Server) und dessen Adresse.
+var dedicated_match_id: String = ""
+var matchmaking_host: String = "127.0.0.1"
+var matchmaking_port: int = 7777
+
+## --- Showcase-/Aufnahme-Modus (fuer automatisch erzeugte TikTok-/Shorts-Clips) ---
+## Nur aktiv, wenn das Spiel mit "-- --showcase" gestartet wird (siehe
+## scripts/showcase/showcase_director.gd und den Ordner shorts-pipeline/). Im normalen Spiel
+## bleibt showcase=false und nichts hiervon hat irgendeine Wirkung.
+var showcase: bool = false
+## Alle "--schluessel=wert"-Argumente nach "--" (z.B. --mode=2v2 --seed=42 --duration=120).
+var showcase_args: Dictionary = {}
+
+func _init() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if not args.has("--showcase"):
+		return
+	showcase = true
+	for a in args:
+		if a.begins_with("--") and a.contains("="):
+			var kv: PackedStringArray = a.substr(2).split("=", true, 1)
+			showcase_args[kv[0]] = kv[1]
+	mode = str(showcase_args.get("mode", "2v2"))
+	# Seed hier (so frueh wie moeglich) setzen - die KIs wuerfeln in ihrem _ready() ihre
+	# "Persoenlichkeit" aus, das muss fuer reproduzierbare Aufnahmen schon vorher feststehen.
+	if showcase_args.has("seed"):
+		seed(int(showcase_args["seed"]))
+	else:
+		randomize()

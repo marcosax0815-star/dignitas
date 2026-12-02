@@ -1,0 +1,222 @@
+[gd_scene load_steps=20 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/Football.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/Goal.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/HUD.tscn" id="5"]
+[ext_resource type="Script" path="res://scripts/game_manager.gd" id="6"]
+[ext_resource type="Script" path="res://scripts/field_lines.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/corner_triangle.gd" id="8"]
+[ext_resource type="Script" path="res://scripts/match_setup.gd" id="9"]
+[ext_resource type="Script" path="res://scripts/replay_recorder.gd" id="10"]
+[ext_resource type="Script" path="res://scripts/replay_controller.gd" id="11"]
+[ext_resource type="Script" path="res://scripts/arena_scaler.gd" id="12"]
+[ext_resource type="Script" path="res://scripts/net/net_auth.gd" id="13"]
+[ext_resource type="Script" path="res://scripts/net/server_broadcast.gd" id="14"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_horizontal"]
+size = Vector2(2656, 32)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_vertical"]
+size = Vector2(32, 528)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_backstop"]
+size = Vector2(32, 1440)
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_wall"]
+friction = 0.1
+bounce = 0.7
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_outer_horizontal"]
+size = Vector2(3280, 60)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_outer_vertical"]
+size = Vector2(60, 2160)
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_outer_wall"]
+friction = 0.2
+bounce = 0.0
+
+[node name="Main" type="Node2D"]
+
+[node name="ArenaScaler" type="Node" parent="."]
+script = ExtResource("12")
+
+[node name="FieldLines" type="Node2D" parent="."]
+script = ExtResource("7")
+field_size = Vector2(2560, 1440)
+goal_gap = 384.0
+line_width = 5.0
+center_circle_radius = 128.0
+corner_inset = 112.0
+
+[node name="TopWall" type="StaticBody2D" parent="."]
+position = Vector2(1280, -16)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="TopWall"]
+shape = SubResource("RectangleShape2D_horizontal")
+
+[node name="BottomWall" type="StaticBody2D" parent="."]
+position = Vector2(1280, 1456)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="BottomWall"]
+shape = SubResource("RectangleShape2D_horizontal")
+
+[node name="LeftWallTop" type="StaticBody2D" parent="."]
+position = Vector2(-16, 264)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="LeftWallTop"]
+shape = SubResource("RectangleShape2D_vertical")
+
+[node name="LeftWallBottom" type="StaticBody2D" parent="."]
+position = Vector2(-16, 1176)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="LeftWallBottom"]
+shape = SubResource("RectangleShape2D_vertical")
+
+[node name="RightWallTop" type="StaticBody2D" parent="."]
+position = Vector2(2576, 264)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="RightWallTop"]
+shape = SubResource("RectangleShape2D_vertical")
+
+[node name="RightWallBottom" type="StaticBody2D" parent="."]
+position = Vector2(2576, 1176)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="RightWallBottom"]
+shape = SubResource("RectangleShape2D_vertical")
+
+[node name="LeftBackstop" type="StaticBody2D" parent="."]
+position = Vector2(-96, 720)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="LeftBackstop"]
+shape = SubResource("RectangleShape2D_backstop")
+
+[node name="RightBackstop" type="StaticBody2D" parent="."]
+position = Vector2(2656, 720)
+collision_layer = 2
+collision_mask = 0
+physics_material_override = SubResource("PhysicsMaterial_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="RightBackstop"]
+shape = SubResource("RectangleShape2D_backstop")
+
+[node name="CornerTL" type="StaticBody2D" parent="."]
+position = Vector2(0, 0)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("8")
+size = 112.0
+dir = Vector2(1, 1)
+
+[node name="CornerTR" type="StaticBody2D" parent="."]
+position = Vector2(2560, 0)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("8")
+size = 112.0
+dir = Vector2(-1, 1)
+
+[node name="CornerBL" type="StaticBody2D" parent="."]
+position = Vector2(0, 1440)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("8")
+size = 112.0
+dir = Vector2(1, -1)
+
+[node name="CornerBR" type="StaticBody2D" parent="."]
+position = Vector2(2560, 1440)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("8")
+size = 112.0
+dir = Vector2(-1, -1)
+
+[node name="OuterTopWall" type="StaticBody2D" parent="."]
+position = Vector2(1280, -330)
+physics_material_override = SubResource("PhysicsMaterial_outer_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="OuterTopWall"]
+shape = SubResource("RectangleShape2D_outer_horizontal")
+
+[node name="OuterBottomWall" type="StaticBody2D" parent="."]
+position = Vector2(1280, 1770)
+physics_material_override = SubResource("PhysicsMaterial_outer_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="OuterBottomWall"]
+shape = SubResource("RectangleShape2D_outer_horizontal")
+
+[node name="OuterLeftWall" type="StaticBody2D" parent="."]
+position = Vector2(-330, 720)
+physics_material_override = SubResource("PhysicsMaterial_outer_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="OuterLeftWall"]
+shape = SubResource("RectangleShape2D_outer_vertical")
+
+[node name="OuterRightWall" type="StaticBody2D" parent="."]
+position = Vector2(2890, 720)
+physics_material_override = SubResource("PhysicsMaterial_outer_wall")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="OuterRightWall"]
+shape = SubResource("RectangleShape2D_outer_vertical")
+
+[node name="Football" parent="." instance=ExtResource("3")]
+position = Vector2(1280, 720)
+
+[node name="Player" parent="." instance=ExtResource("1")]
+position = Vector2(640, 720)
+
+[node name="LeftGoal" parent="." instance=ExtResource("4")]
+position = Vector2(-32, 720)
+goal_size = Vector2(64, 384)
+scoring_player = "ai"
+
+[node name="RightGoal" parent="." instance=ExtResource("4")]
+position = Vector2(2592, 720)
+goal_size = Vector2(64, 384)
+scoring_player = "player"
+mouth_dir = -1.0
+
+[node name="MatchSetup" type="Node" parent="."]
+script = ExtResource("9")
+left_goal_x = -32.0
+right_goal_x = 2592.0
+
+[node name="NetAuth" type="Node" parent="."]
+script = ExtResource("13")
+
+[node name="ServerBroadcast" type="Node" parent="."]
+script = ExtResource("14")
+
+[node name="ReplayRecorder" type="Node" parent="."]
+script = ExtResource("10")
+
+[node name="ReplayController" type="Node" parent="."]
+script = ExtResource("11")
+
+[node name="GameManager" type="Node" parent="."]
+script = ExtResource("6")
+
+[node name="HUD" parent="." instance=ExtResource("5")]
