@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://scripts/arena_scaler.gd" id="12"]
 [ext_resource type="Script" path="res://scripts/net/net_auth.gd" id="13"]
 [ext_resource type="Script" path="res://scripts/net/server_broadcast.gd" id="14"]
+[ext_resource type="Script" path="res://scripts/sim/sim_runner.gd" id="15"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_horizontal"]
 size = Vector2(2656, 32)
@@ -203,6 +204,9 @@ mouth_dir = -1.0
 script = ExtResource("9")
 left_goal_x = -32.0
 right_goal_x = 2592.0
+
+[node name="SimRunner" type="Node" parent="."]
+script = ExtResource("15")
 
 [node name="NetAuth" type="Node" parent="."]
 script = ExtResource("13")

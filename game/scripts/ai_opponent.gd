@@ -58,22 +58,21 @@ func _ready() -> void:
 	kick_cooldown *= randf_range(0.9, 1.15)
 	pass_preference_distance *= randf_range(0.85, 1.15)
 
-func _physics_process(delta: float) -> void:
-	if freeze:
-		return
+## Seit der eigenen Physik (scripts/sim/sim.gd) bewegt sich die KI nicht mehr selbst, sondern
+## liefert - wie ein Mensch an der Tastatur - jeden Tick eine Eingabe (8-Richtungen + ggf.
+## Schuss mit Staerke). sim_runner.gd ruft das auf und gibt es an die Simulation weiter.
+func compute_sim_input(delta: float, frozen: bool) -> int:
+	if frozen or football == null:
+		return 0
 
 	kick_timer = maxf(0.0, kick_timer - delta)
-
-	if football == null:
-		return
 
 	_reaction_timer -= delta
 	if _reaction_timer <= 0.0:
 		_reaction_timer = reaction_time + randf() * reaction_time_jitter
 		_update_decision()
 
-	move(_cached_direction)
-
+	var kick_power_milli: int = 0
 	var attack_dir: float = signf(target_goal_x - own_goal_x)
 	var to_ball: Vector2 = football.global_position - global_position
 	var dist: float = to_ball.length()
@@ -84,9 +83,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		_ball_in_range_timer = -1.0
 
-	var required_delay: float = fast_ball_reaction_delay if football.linear_velocity.length() > fast_ball_speed_threshold else 0.0
+	var required_delay: float = fast_ball_reaction_delay if football.sim_velocity.length() > fast_ball_speed_threshold else 0.0
 
-	if kick_timer <= 0.0 and in_range and _ball_in_range_timer >= required_delay:
+	if kick_timer <= 0.0 and in_range and _ball_in_range_timer >= required_delay and not football.sim_frozen:
 		var kick_dir: Vector2 = to_ball.normalized() if dist > 0.001 else Vector2(attack_dir, 0.0)
 		var forward_ok: bool
 		if _cached_is_pass:
@@ -95,8 +94,12 @@ func _physics_process(delta: float) -> void:
 		else:
 			forward_ok = kick_dir.x * attack_dir >= min_forward_kick_dot
 		if forward_ok:
-			try_kick(pass_power if _cached_is_pass else 1.0)
+			kick_power_milli = int(round((pass_power if _cached_is_pass else 1.0) * 1000.0))
 			kick_timer = kick_cooldown
+
+	var sx: int = 1 if _cached_direction.x > 0.38 else (-1 if _cached_direction.x < -0.38 else 0)
+	var sy: int = 1 if _cached_direction.y > 0.38 else (-1 if _cached_direction.y < -0.38 else 0)
+	return Sim.encode_input(Sim.dir_index_from_axes(sx, sy), false, false, false, kick_power_milli)
 
 ## Wird nur alle reaction_time (+Jitter) Sekunden neu berechnet, nicht jeden Physik-Tick -
 ## das gibt der KI eine menschlichere, weniger perfekte Reaktion. Entscheidet dabei auch,

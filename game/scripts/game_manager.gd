@@ -227,17 +227,16 @@ func run_countdown() -> void:
 		hud.hide_countdown()
 	_net_event("countdown_end")
 
+## Anstoss-Positionen und Einfrieren laufen ueber die Simulation (scripts/sim/sim_runner.gd).
 func reset_round() -> void:
-	if football:
-		football.reset_to_start()
-	for unit in get_tree().get_nodes_in_group("units"):
-		unit.reset_to_start()
+	var runner: Node = get_tree().get_first_node_in_group("sim_runner")
+	if runner:
+		runner.reset_round()
 
 func freeze_all(value: bool) -> void:
-	if football:
-		football.freeze = value
-	for unit in get_tree().get_nodes_in_group("units"):
-		unit.freeze = value
+	var runner: Node = get_tree().get_first_node_in_group("sim_runner")
+	if runner:
+		runner.freeze_all(value)
 
 func update_hud() -> void:
 	if hud and hud.has_method("set_score"):

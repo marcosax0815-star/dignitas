@@ -134,7 +134,7 @@ func _setup_trail() -> void:
 func _update_trail() -> void:
 	if _trail == null or _ball == null:
 		return
-	if _ball.freeze or not _ball.visible:
+	if _ball.sim_frozen or not _ball.visible:
 		_trail.clear_points()
 		return
 	var p: Vector2 = _ball.global_position
@@ -193,7 +193,7 @@ func _process(delta: float) -> void:
 func _update_camera(delta: float) -> void:
 	if _cam == null or _ball == null:
 		return
-	var vel: Vector2 = _ball.linear_velocity
+	var vel: Vector2 = _ball.sim_velocity
 	var look_ahead: Vector2 = (vel * 0.3).limit_length(320.0)
 	var target: Vector2 = _ball.global_position + look_ahead
 	# Hochformat zeigt die komplette Feldhoehe ohnehin fast ganz - vertikal nur halb mitgehen,
@@ -212,8 +212,8 @@ func _update_camera(delta: float) -> void:
 func _detect_events() -> void:
 	if _ball == null:
 		return
-	var speed: float = _ball.linear_velocity.length()
-	if speed - _prev_ball_speed > KICK_SPEED_JUMP and not _ball.freeze:
+	var speed: float = _ball.sim_velocity.length()
+	if speed - _prev_ball_speed > KICK_SPEED_JUMP and not _ball.sim_frozen:
 		var kicker: Node = _ball.last_toucher
 		_last_kick = {
 			"type": "kick",

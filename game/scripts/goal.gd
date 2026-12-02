@@ -43,7 +43,8 @@ func _ready() -> void:
 		var shape: RectangleShape2D = collision_shape.shape.duplicate()
 		shape.size = goal_size
 		collision_shape.shape = shape
-	_build_posts()
+	# Pfosten-Kollision und Torerkennung rechnet die Simulation (scripts/sim/sim.gd) - hier wird
+	# nur noch gezeichnet und beim Tor die Wirkung ausgeloest (_score, von sim_runner.gd).
 	queue_redraw()
 
 ## Ob der Ball bei UNVERAENDERTER aktueller Geschwindigkeit in absehbarer Zeit in DIESEM Tor
@@ -51,39 +52,21 @@ func _ready() -> void:
 ## linear extrapoliert, ignoriert Waende/Absprall dazwischen - reicht fuer den Zweck locker aus,
 ## da nur der Moment kurz vor einer Beruehrung relevant ist.
 func is_on_target() -> bool:
-	if football == null or football.freeze:
+	if football == null or football.sim_frozen:
 		return false
-	if football.linear_velocity.length() < on_target_min_speed:
+	if football.sim_velocity.length() < on_target_min_speed:
 		return false
 	var half := goal_size / 2.0
 	var mouth_x_global: float = global_position.x + mouth_dir * half.x
 	var to_mouth: float = (mouth_x_global - football.global_position.x) * -mouth_dir
-	var approach_speed: float = football.linear_velocity.x * -mouth_dir
+	var approach_speed: float = football.sim_velocity.x * -mouth_dir
 	if approach_speed <= 1.0 or to_mouth <= 0.0:
 		return false
 	var time_to_mouth: float = to_mouth / approach_speed
 	if time_to_mouth > on_target_max_time:
 		return false
-	var predicted_y: float = football.global_position.y + football.linear_velocity.y * time_to_mouth
+	var predicted_y: float = football.global_position.y + football.sim_velocity.y * time_to_mouth
 	return absf(predicted_y - global_position.y) <= half.y
-
-## Baut die zwei runden Torpfosten an den Enden der Muendungslinie.
-func _build_posts() -> void:
-	var half := goal_size / 2.0
-	var mouth_x := mouth_dir * half.x
-	var material := PhysicsMaterial.new()
-	material.bounce = post_bounce
-	material.friction = 0.0
-	for post_y in [-half.y, half.y]:
-		var post := StaticBody2D.new()
-		post.position = Vector2(mouth_x, post_y)
-		post.physics_material_override = material
-		var post_shape := CollisionShape2D.new()
-		var circle := CircleShape2D.new()
-		circle.radius = post_radius
-		post_shape.shape = circle
-		post.add_child(post_shape)
-		add_child(post)
 
 func _draw() -> void:
 	var half := goal_size / 2.0
@@ -118,40 +101,12 @@ func _draw() -> void:
 	draw_circle(Vector2(mouth_x, -half.y), post_radius, color, true, -1.0, true)
 	draw_circle(Vector2(mouth_x, half.y), post_radius, color, true, -1.0, true)
 
-func _physics_process(_delta: float) -> void:
-	_check_swept_crossing()
-
-## Einzige Torerkennung: prueft die tatsaechliche Bewegungsstrecke des Balls seit dem letzten
-## Tick gegen die Torlinie - laeuft jeden Tick, erkennt also sowohl schnelle Schuesse (die sonst
-## in einem Tick durch die duenne Torzone hindurchfliegen koennten) als auch langsam
-## hineinrollende Baelle gleichermassen zuverlaessig.
-##
-## Zaehlt erst, wenn der GESAMTE Ball die Torlinie ueberquert hat (wie die echte Fussballregel),
-## nicht schon bei blosser Beruehrung: der Schwellenwert ist deshalb football.radius statt 0 -
-## das entspricht dem Moment, in dem auch die hintere Ballkante die Linie passiert hat, nicht
-## nur die vordere.
-func _check_swept_crossing() -> void:
-	if football == null or football.freeze:
-		return
-	var half := goal_size / 2.0
-	var mouth_x_global: float = global_position.x + mouth_dir * half.x
-	var prev_signed: float = (football.previous_position.x - mouth_x_global) * -mouth_dir
-	var curr_signed: float = (football.global_position.x - mouth_x_global) * -mouth_dir
-	var threshold: float = football.radius
-	if prev_signed < threshold and curr_signed >= threshold:
-		var t: float = (threshold - prev_signed) / (curr_signed - prev_signed)
-		var cross_y: float = lerp(football.previous_position.y, football.global_position.y, clampf(t, 0.0, 1.0))
-		if absf(cross_y - global_position.y) <= half.y:
-			_score(Vector2(mouth_x_global, cross_y))
-
 ## Verhindert per round_transitioning-Check, dass ein erneutes Ueberqueren derselben Linie
 ## (z.B. bei einem Nachschwingen des Balls exakt an der Schwelle) den Effekt/Ball zweimal
 ## verschwinden laesst. spot ist die exakte Stelle an der Torlinie, an der der Ball beim
 ## vollstaendigen Ueberqueren berechnet wurde.
 func _score(spot: Vector2) -> void:
-	# Auf einem Online-Client wuerde die eigene (per Server-Snapshot nachgefuehrte) Ball-Kopie
-	# dieselbe Ueberlapp-/Sweep-Erkennung ebenfalls lokal ausloesen - nur der dedizierte
-	# Server darf tatsaechlich werten, der Client erfaehrt es ueber den naechsten Snapshot.
+	# Online-Clients werten nicht selbst (der Server meldet Tore), siehe sim_runner.gd.
 	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT:
 		return
 	var game_manager := get_tree().get_first_node_in_group("game_manager")
@@ -181,8 +136,7 @@ func _credit_goal_stats() -> void:
 		return
 	if not is_equal_approx(assister.target_goal_x, global_position.x):
 		return
-	var now: float = Time.get_ticks_msec() / 1000.0
-	if now - football.previous_touch_time <= assist_window:
+	if football.sim_time - football.previous_touch_time <= assist_window:
 		assister.stat_assists += 1
 
 ## Der Ball verschwindet sofort (samt Einfrieren, damit er waehrend der freien Laufzeit nach
@@ -200,8 +154,3 @@ func _trigger_goal_effect(spot: Vector2) -> void:
 	explosion.position = spot
 	football.get_parent().add_child(explosion)
 	football.visible = false
-	# _score() wird aus _check_swept_crossing() heraus mitten in der Physik-Verarbeitung
-	# aufgerufen - freeze direkt zu setzen wird von Godot dort abgelehnt. set_deferred()
-	# erledigt es sicher kurz danach. Bis dahin bleibt der (unsichtbare) Ball kurz ungebremst
-	# in Bewegung.
-	football.set_deferred("freeze", true)

@@ -8,12 +8,10 @@ extends Node
 ## DEDICATED_SERVER / ONLINE_CLIENT: es gibt hier keinen "lokalen Menschen" im alten Sinn -
 ## der statische Player-Node wird deaktiviert (nicht geloescht, siehe _disable_static_player),
 ## und ALLE Slots (2 bei 1v1, 4 bei 2v2) werden gleichwertig als Player.tscn-Instanzen
-## gespawnt. Auf dem Server simuliert jede davon mit ferngesteuertem Input; auf dem Client
-## sind alle nur Anzeige-Kopien der Server-Position, ausser der eigenen (die zusaetzlich
-## lokalen Input abtastet und an den Server schickt, siehe net_player_channel.gd).
+## gespawnt. Server und Clients rechnen dieselbe deterministische Simulation; uebers Netz gehen
+## nur Eingaben (siehe scripts/net/server_broadcast.gd). Nur die eigene Figur liest Tastatur/Maus.
 const AI_SCENE: PackedScene = preload("res://scenes/AIOpponent.tscn")
 const PLAYER_SCENE: PackedScene = preload("res://scenes/Player.tscn")
-const NET_PLAYER_CHANNEL_SCRIPT: Script = preload("res://scripts/net/net_player_channel.gd")
 ## Farbe fuer das "rechte" Team bei Online-Matches (kein Host/Mitspieler-Unterschied mehr -
 ## beide Team-Slots sind gleichwertige echte Spieler).
 const AWAY_TEAM_COLOR: Color = Color(0, 0, 0, 1)
@@ -22,6 +20,9 @@ const AWAY_TEAM_COLOR: Color = Color(0, 0, 0, 1)
 @export var right_goal_x: float = 2592.0
 @export var teammate_color: Color = Color(0.55, 0.75, 1.0)
 @export var player_path: NodePath = ^"../Player"
+
+## Alle gespawnten Einheiten in Reihenfolge (= Index in der Simulation).
+var _spawned_units: Array = []
 
 func _ready() -> void	:
 	var s: float = MatchConfig.global_map_scale
@@ -45,6 +46,7 @@ func _setup_offline(s: float) -> void:
 	var player := get_node(player_path)
 	player.own_goal_x = left_goal_x
 	player.target_goal_x = right_goal_x
+	_spawned_units.append(player)
 
 	if MatchConfig.mode == "3v3":
 		var teammate1 := _spawn_ai(Vector2(640, 260) * s, left_goal_x, right_goal_x)
@@ -64,6 +66,13 @@ func _setup_offline(s: float) -> void:
 	else:
 		var opponent := _spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x)
 		_make_easy(opponent)
+	_start_sim.call_deferred(s)
+
+## Nach dem (verzoegerten) Einfuegen aller Einheiten: Simulation starten. Reihenfolge = Sim-
+## Index: zuerst der Mensch (falls vorhanden), dann die KIs in Spawn-Reihenfolge.
+func _start_sim(s: float) -> void:
+	var runner: Node = get_node("../SimRunner")
+	runner.start_offline(_spawned_units.duplicate(), s)
 
 ## Showcase-Modus (Aufnahmen fuer Social Media): KI gegen KI, kein Mensch. Der statische
 ## Player wird wie bei Online-Matches inert gemacht, beide Teams bestehen komplett aus KIs.
@@ -89,6 +98,7 @@ func _setup_showcase(s: float) -> void:
 		ai.color = Color(1, 1, 1, 1) if i == 0 else teammate_color
 	for i in range(right_positions.size()):
 		_spawn_ai(right_positions[i] * s, right_goal_x, left_goal_x, elite_right)
+	_start_sim.call_deferred(s)
 
 func _spawn_ai(pos: Vector2, own_goal_x: float, target_goal_x: float, elite: bool = false) -> Node:
 	var ai := AI_SCENE.instantiate()
@@ -97,6 +107,7 @@ func _spawn_ai(pos: Vector2, own_goal_x: float, target_goal_x: float, elite: boo
 	ai.target_goal_x = target_goal_x
 	if elite:
 		ai.aim_error = 0.0
+	_spawned_units.append(ai)
 	# Main baut beim Szenenstart noch seine eigenen Kinder auf - add_child muss
 	# deshalb verzoegert werden, sonst lehnt Godot es mit einem Fehler ab.
 	get_parent().call_deferred("add_child", ai)
@@ -126,6 +137,14 @@ func _setup_online(s: float) -> void:
 		var tint: Color = Color(1, 1, 1, 1) if team == "left" else AWAY_TEAM_COLOR
 		var is_local: bool = not is_server and slot == local_slot
 		_spawn_online_player(pos, own_x, target_x, slot, tint, is_server, is_local)
+	_start_online_sim.call_deferred(s, slot_count, local_slot)
+
+## Nach dem (deferred) Einfuegen der Spieler: gleiche Simulation auf Server und Clients aufbauen.
+func _start_online_sim(s: float, slot_count: int, local_slot: int) -> void:
+	var runner: Node = get_node("../SimRunner")
+	runner.build(_spawned_units.duplicate(), s)
+	var net: Node = get_node("../ServerBroadcast")
+	net.on_sim_ready(slot_count, local_slot)
 
 func _team_for_slot(slot: int) -> String:
 	if MatchConfig.mode == "2v2":
@@ -165,12 +184,9 @@ func _spawn_online_player(pos: Vector2, own_goal_x: float, target_goal_x: float,
 	instance.target_goal_x = target_goal_x
 	instance.unit_id = slot
 	instance.color = tint
-	if is_server:
-		instance.control_mode = "remote_input"
-	elif is_local:
-		instance.control_mode = "predicted"
-	else:
-		instance.control_mode = "replicated"
+	# Nur die eigene Figur liest Tastatur/Maus; alle anderen bekommen ihre Eingaben uebers Netz.
+	instance.is_local_human = is_local
+	_spawned_units.append(instance)
 
 	var camera: Camera2D = instance.get_node("Camera2D")
 	if is_local:
@@ -181,11 +197,6 @@ func _spawn_online_player(pos: Vector2, own_goal_x: float, target_goal_x: float,
 		camera.limit_top = int(camera.limit_top * scale_factor)
 		camera.limit_right = int(camera.limit_right * scale_factor)
 		camera.limit_bottom = int(camera.limit_bottom * scale_factor)
-
-		var channel := Node.new()
-		channel.name = "NetPlayerChannel"
-		channel.set_script(NET_PLAYER_CHANNEL_SCRIPT)
-		instance.add_child(channel)
 
 	get_parent().call_deferred("add_child", instance)
 	if is_local:

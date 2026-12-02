@@ -1,298 +1,466 @@
 extends Node
 
-## Existiert als Node in Main.tscn in JEDEM Modus (bei OFFLINE inaktiv), an identischem Pfad
-## auf Client UND Server (/root/Main/ServerBroadcast) - genau wie net_auth.gd, aus demselben
-## Grund (Godots RPC-Pfadaufloesung).
+## Online-Netcode nach Haxball-Art (Node bleibt aus RPC-Gruenden "ServerBroadcast" in Main.tscn,
+## gleicher Pfad auf Server und Client).
 ##
-## Server (DEDICATED_SERVER): broadcastet alle 1/snapshot_rate Sekunden Position/Rotation
-## aller Einheiten (per unit_id, nicht per Gruppen-Reihenfolge) + des Balls + Punktestand an
-## alle Clients. Client (ONLINE_CLIENT): schreibt das direkt auf global_position/rotation -
-## dieselbe Technik, die reset_to_start()/replay_controller.gd schon nutzen. Traegt dadurch
-## auch Tor-/Rundenwechsel automatisch mit, ohne eigene Zusatzlogik.
-@export var snapshot_rate: float = 60.0
+## Grundidee: Es werden NUR Eingaben verschickt. Jeder Rechner fuehrt dieselbe deterministische
+## Simulation (scripts/sim/sim.gd) aus und kommt damit zum selben Ergebnis.
+##
+## SERVER (DEDICATED_SERVER)
+##   - tickt die Simulation in Echtzeit (120/s) und ist die Instanz, die festlegt, welche Eingabe
+##     in welchem Tick gilt ("Eingabe-Zeitlinie").
+##   - Clients schicken ihre Eingaben mit dem Tick, fuer den sie gedacht sind, etwas im Voraus.
+##     Kommt eine rechtzeitig an, gilt sie exakt in diesem Tick; ist sie zu spaet, im naechsten.
+##   - schickt alle 2 Ticks die tatsaechlich verwendeten Eingaben aller Spieler (+ Befehle wie
+##     Einfrieren/Anstoss) an alle Clients, ausserdem regelmaessig eine Pruefsumme.
+##
+## CLIENT (ONLINE_CLIENT)
+##   - laeuft dem Server ein paar Ticks voraus (damit die eigenen Eingaben rechtzeitig ankommen)
+##     und SAGT die Eingaben der anderen VORAUS (= sie druecken weiter dieselben Tasten).
+##   - eigene Figur reagiert dadurch sofort, ganz ohne Verzoegerung.
+##   - kommt vom Server eine bestaetigte Eingabe, die anders ist als vorhergesagt, wird ab genau
+##     diesem Tick neu gerechnet (Rollback). Sichtbare Spruenge werden weich ausgeblendet.
+##   - Pruefsummen-Abweichung (sollte nie passieren) -> kompletter Zustand vom Server.
 
-var _accumulated: float = 0.0
-## Nur Client: unit_id -> Node, einmalig aufgebaut sobald der erste Snapshot ankommt.
-var _unit_by_id: Dictionary = {}
-var _football: Football = null
+const SEND_EVERY_TICKS: int = 2
+const HEARTBEAT_TICKS: int = 6
+const CHECK_EVERY_TICKS: int = 60
+const STATUS_EVERY_TICKS: int = 30
+## Wie viele Ticks die eigene Eingabe idealerweise VOR dem Server ankommt (Puffer gegen Schwankungen).
+const TARGET_MARGIN_MIN: int = 2
+const TARGET_MARGIN_MAX: int = 7
+## Weiter ohne Bestaetigung voraus wird nicht gerechnet (z.B. bei Verbindungsaussetzer).
+const MAX_UNCONFIRMED_TICKS: int = 60
+## Weiches Ausblenden von Rollback-Spruengen (pro Sekunde) und ab wann stattdessen gesprungen wird.
+const SMOOTH_DECAY: float = 14.0
+const SMOOTH_MAX: float = 250.0
+
+## Befehle im Befehls-Feld jedes Tick-Vektors (letztes Element).
+const CMD_RESET: int = 1
+const CMD_UNITS_FREEZE: int = 2
+const CMD_UNITS_UNFREEZE: int = 4
+const CMD_BALL_FREEZE: int = 8
+const CMD_BALL_UNFREEZE: int = 16
+
+const EVENT_BITS: int = Sim.IN_SHOOT | Sim.IN_TRAP | Sim.IN_DASH
+
+const GOAL_EXPLOSION_SCENE: PackedScene = preload("res://scenes/GoalExplosion.tscn")
+
+var _runner: Node = null
 var _game_manager: Node = null
+var _slots: int = 0
+var _started: bool = false
 
-func _ready() -> void:
-	add_to_group("server_broadcast")
-	_football = get_tree().get_first_node_in_group("football") as Football
-	# GameManager steht in Main.tscn NACH diesem Node - in _ready() ist er noch nicht in seiner
-	# Gruppe. Deshalb erst einen Frame spaeter nachschlagen (vorher kamen Punktestand, Zeit und
-	# Ereignisse online deshalb nie an).
-	_lookup_game_manager.call_deferred()
+## --- Server ---
+var _server_tick: int = 0
+var _sticky: PackedInt64Array = PackedInt64Array()
+var _pending_ev: PackedInt64Array = PackedInt64Array()
+var _future: Array = []
+var _margins: PackedInt64Array = PackedInt64Array()
+var _pending_cmd: int = 0
+var _bundle: Array = []
+var _bundle_first: int = 0
 
-func _lookup_game_manager() -> void:
-	_game_manager = get_tree().get_first_node_in_group("game_manager")
-	if _game_manager == null:
-		_game_manager = get_node_or_null("../GameManager")
+## --- Client ---
+var _own_slot: int = -1
+var _C: int = -1                 ## letzter vom Server bestaetigter Tick
+var _present: int = -1           ## eigener (vorausgerechneter) Tick
+var _states: Dictionary = {}     ## Tick -> Zustand NACH diesem Tick
+var _pred: Dictionary = {}       ## Tick -> fuer die Vorhersage benutzter Eingabe-Vektor
+var _conf: Dictionary = {}       ## Tick -> bestaetigter Eingabe-Vektor (fuer Neuberechnung)
+var _local: Dictionary = {}      ## Tick -> eigene Eingabe
+var _last_conf_vec: PackedInt64Array = PackedInt64Array()
+var _margin: int = 4
+var _last_sent: int = -1
+var _frame: int = 0
+var _offsets: Array = []         ## weiche Korrektur pro Einheit + Ball (letzter Eintrag)
+var _replay_frames: Array = []
+var _early_start: Array = []
+## Statistik fuer die Browser-Konsole (alle 10 s): Anzahl Neuberechnungen, Tiefe, Vorlauf.
+var _stat_rb: int = 0
+var _stat_depth: int = 0
 
-func _physics_process(delta: float) -> void:
-	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT:
-		_physics_process_client(delta)
-		return
-	if MatchConfig.session_kind != MatchConfig.SessionKind.DEDICATED_SERVER:
-		return
-	_accumulated += delta
-	var interval: float = 1.0 / snapshot_rate
-	if _accumulated < interval:
-		return
-	_accumulated = 0.0
-
-	var units_payload: Array = []
-	for unit in get_tree().get_nodes_in_group("units"):
-		var ack: int = unit.net_ack_tick if "net_ack_tick" in unit else 0
-		units_payload.append([unit.unit_id, unit.global_position, unit.rotation, unit.linear_velocity, unit.freeze, ack])
-	var football_payload: Array = []
-	if _football:
-		football_payload = [_football.global_position, _football.rotation, _football.visible, _football.linear_velocity, _football.freeze]
-
-	var score_player: int = _game_manager.score_player if _game_manager else 0
-	var score_ai: int = _game_manager.score_ai if _game_manager else 0
-	var meta: Array = [0.0, "regulation", 0.0]
-	if _game_manager:
-		meta = [_game_manager.match_time_remaining, _game_manager.match_phase, _game_manager.overtime_elapsed]
-	rpc("apply_snapshot", units_payload, football_payload, score_player, score_ai, meta)
-
-@rpc("authority", "unreliable", "call_remote")
-func apply_snapshot(units_payload: Array, football_payload: Array, score_player: int, score_ai: int, meta: Array = []) -> void:
-	if MatchConfig.session_kind != MatchConfig.SessionKind.ONLINE_CLIENT:
-		return
-	if _unit_by_id.is_empty():
-		_rebuild_unit_cache()
-	_latest_units = units_payload
-	_latest_by_id.clear()
-	for entry in units_payload:
-		_latest_by_id[entry[0]] = entry
-	_latest_football = football_payload
-	_latest_time = Time.get_ticks_msec() / 1000.0
-	_snapshots.append([_latest_time, units_payload])
-	while _snapshots.size() > 16:
-		_snapshots.pop_front()
-	for entry in units_payload:
-		if entry[0] == _own_unit_id:
-			_own_server_pos = entry[1]
-			_own_server_vel = entry[3]
-			_own_server_frozen = entry[4]
-			_own_ack_tick = entry[5]
-			_has_own_server_pos = true
-			_new_own_state = true
-	if _game_manager:
-		_game_manager.score_player = score_player
-		_game_manager.score_ai = score_ai
-		var hud: Node = _game_manager.hud
-		if hud and hud.has_method("set_score"):
-			hud.set_score(score_player, score_ai)
-		# Spielzeit kommt vom Server (der Client zaehlt nicht selbst, siehe game_manager.gd).
-		if meta.size() == 3 and hud:
-			_game_manager.match_phase = meta[1]
-			if meta[1] == "overtime" and hud.has_method("set_match_overtime_elapsed"):
-				hud.set_match_overtime_elapsed(meta[2])
-			elif hud.has_method("set_match_time"):
-				hud.set_match_time(meta[0])
-
-## --- Client-Anzeige -------------------------------------------------------------------------
-## Die eigene Einheit wird sofort lokal bewegt (Vorhersage, siehe player.gd "predicted") und ist
-## damit der Server-Zeit um ungefaehr einen Ping voraus. Damit Ball und andere Spieler dazu
-## passen (sonst "trifft" man den Ball optisch, verfehlt ihn aber auf dem Server), werden sie
-## anhand ihrer Geschwindigkeit um dieselbe Zeit nach vorne gerechnet und weich nachgefuehrt.
-
-## Ab dieser Abweichung wird gesprungen statt geglaettet (Tor, Anstoss-Reset).
-const TELEPORT_DISTANCE: float = 300.0
-## Maximal so weit wird vorausgerechnet - schuetzt bei sehr hohem Ping vor wilden Spruengen.
-const MAX_LEAD: float = 0.25
-## Wie schnell die Anzeige der Zielposition folgt (hoeher = direkter, niedriger = weicher).
-const FOLLOW_SHARPNESS: float = 22.0
-
-var _latest_units: Array = []
-var _latest_by_id: Dictionary = {}
-var _latest_football: Array = []
-var _latest_time: float = 0.0
-var _own_unit_id: int = -1
-var _own_unit: Node = null
-var _own_server_pos: Vector2 = Vector2.ZERO
-var _own_server_vel: Vector2 = Vector2.ZERO
-var _has_own_server_pos: bool = false
-var _own_server_frozen: bool = false
-var _own_ack_tick: int = 0
-var _new_own_state: bool = false
-## Fuer die weiche Darstellung fremder Spieler: [Empfangszeit, units_payload], aelteste zuerst.
-var _snapshots: Array = []
-## Fremde Spieler werden so weit in der Vergangenheit gezeigt und zwischen zwei Snapshots
-## interpoliert - ruckelfrei, auch bei abrupten Richtungswechseln (anders als Vorausrechnen).
-const OPPONENT_INTERP_DELAY: float = 0.05
-## Ball-"Besitz": ist die eigene Figur nah am Ball, simuliert der Client ihn selbst (gleiche
-## Physik + gleiche Dribbel-/Annahme-/Schusslogik wie der Server) - sonst wuerde der Ball beim
-## Anstossen zwischen lokaler Physik und Server-Position hin- und herzittern. Danach weich
-## zurueck zur Server-Position.
-const BALL_OWN_MARGIN: float = 45.0
-var _ball_local_until: float = 0.0
-var _ball_was_local: bool = false
-
-## Ping (Hin+Zurueck) in Sekunden, geglaettet. Startwert konservativ.
+## Ping (Hin+Zurueck, Sekunden) + Anzeige
 var _rtt: float = 0.08
 var _ping_timer: float = 0.0
 var _ping_label: Label = null
 
-func _process(delta: float) -> void:
-	if MatchConfig.session_kind != MatchConfig.SessionKind.ONLINE_CLIENT:
-		return
-	_ping_timer -= delta
-	if _ping_timer <= 0.0:
-		_ping_timer = 0.5
-		rpc_id(1, "net_ping", Time.get_ticks_msec())
-	if _latest_units.is_empty():
-		return
-	var now: float = Time.get_ticks_msec() / 1000.0
-	var lead: float = minf(now - _latest_time + _rtt, MAX_LEAD)
-	var k: float = 1.0 - exp(-FOLLOW_SHARPNESS * delta)
-	_show_opponents(now, lead)
-	if _football and _latest_football.size() == 5:
-		_football.visible = _latest_football[2]
-		_update_ball(now, lead, k)
+func _ready() -> void:
+	add_to_group("server_broadcast")
+	_lookup.call_deferred()
 
-func _update_ball(now: float, lead: float, k: float) -> void:
-	var server_ball_frozen: bool = _latest_football[4]
-	var own_ok: bool = _own_unit != null and is_instance_valid(_own_unit) and not _own_unit.freeze
-	if own_ok and not server_ball_frozen:
-		var reach: float = _own_unit.radius + _football.radius + BALL_OWN_MARGIN
-		if _own_unit.global_position.distance_to(_football.global_position) < reach:
-			_ball_local_until = now + maxf(0.15, _rtt + 0.08)
-	var local: bool = own_ok and not server_ball_frozen and now < _ball_local_until
-	if local:
-		if not _ball_was_local:
-			# Uebergang: lokal mit der (hochgerechneten) Server-Geschwindigkeit weiterrollen.
-			_football.freeze = false
-			_football.linear_velocity = _latest_football[3]
-		_ball_was_local = true
-		_own_unit.ball_locally_owned = true
-		return
-	if _own_unit and is_instance_valid(_own_unit):
-		_own_unit.ball_locally_owned = false
-	_ball_was_local = false
-	# Sonst reine Anzeige: als kinematisches Hindernis (wird nicht lokal weggeschubst).
-	_football.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
-	_football.freeze = true
-	var ball_lead: float = 0.0 if server_ball_frozen else lead
-	_follow(_football, _latest_football[0] + _latest_football[3] * ball_lead, _latest_football[1], k)
+func _lookup() -> void:
+	_runner = get_node_or_null("../SimRunner")
+	_game_manager = get_node_or_null("../GameManager")
 
-## Fremde Spieler: zwischen den zwei Snapshots um (jetzt - OPPONENT_INTERP_DELAY) interpolieren.
-func _show_opponents(now: float, lead: float) -> void:
-	if _snapshots.is_empty():
-		return
-	var render_time: float = now - OPPONENT_INTERP_DELAY
-	var older: Array = _snapshots[0]
-	var newer: Array = _snapshots[0]
-	for i in range(_snapshots.size()):
-		if _snapshots[i][0] <= render_time:
-			older = _snapshots[i]
-			newer = _snapshots[mini(i + 1, _snapshots.size() - 1)]
-	var span: float = newer[0] - older[0]
-	var t: float = clampf((render_time - older[0]) / span, 0.0, 1.0) if span > 0.0 else 1.0
-	var older_by_id: Dictionary = {}
-	for entry in older[1]:
-		older_by_id[entry[0]] = entry
-	for entry in newer[1]:
-		if entry[0] == _own_unit_id:
-			continue
-		var node: Node = _unit_by_id.get(entry[0])
-		if node == null:
-			continue
-		var from: Array = older_by_id.get(entry[0], entry)
-		var a: Vector2 = from[1]
-		var b: Vector2 = entry[1]
-		var shown: Vector2 = b if a.distance_to(b) > TELEPORT_DISTANCE else a.lerp(b, t)
-		# Nah an der eigenen Figur (Zweikampf, Schieben): auf "jetzt" hochrechnen, damit beide
-		# zur selben Zeit gezeigt werden - sonst kaempft die eigene Vorhersage gegen eine
-		# veraltete Gegnerposition. Weit weg: weiche, leicht verzoegerte Anzeige.
-		var latest: Array = _latest_by_id.get(entry[0], entry)
-		if _own_unit and is_instance_valid(_own_unit) and not latest[4]:
-			var contact: float = _own_unit.radius + node.radius
-			var w: float = clampf(1.0 - (_own_unit.global_position.distance_to(shown) - contact) / 90.0, 0.0, 1.0)
-			if w > 0.0:
-				shown = shown.lerp(latest[1] + latest[3] * lead, w)
-		node.global_position = shown
-		node.rotation = lerp_angle(from[2], entry[2], t)
-		node.linear_velocity = Vector2.ZERO
-		node.angular_velocity = 0.0
+func _is_server() -> bool:
+	return MatchConfig.session_kind == MatchConfig.SessionKind.DEDICATED_SERVER
 
-func _follow(node: Node, target: Vector2, rot: float, k: float) -> void:
-	if node.global_position.distance_to(target) > TELEPORT_DISTANCE:
-		node.global_position = target
+func _is_client() -> bool:
+	return MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT
+
+## Von match_setup.gd, sobald die Simulation mit allen Slots aufgebaut ist.
+func on_sim_ready(slot_count: int, own_slot: int) -> void:
+	_lookup()
+	_slots = slot_count
+	_own_slot = own_slot
+	_sticky.resize(_slots)
+	_sticky.fill(0)
+	_pending_ev.resize(_slots)
+	_pending_ev.fill(0)
+	_margins.resize(_slots)
+	_margins.fill(0)
+	_future = []
+	for i in range(_slots):
+		_future.append({})
+	_last_conf_vec.resize(_slots + 1)
+	_last_conf_vec.fill(0)
+	_offsets = []
+	for i in range(_slots + 1):
+		_offsets.append(Vector2.ZERO)
+	# Startsignal kam schon an, bevor die Szene fertig war -> jetzt anwenden.
+	if _early_start.size() == 2:
+		s_start(_early_start[0], _early_start[1])
+		_early_start = []
+
+static func apply_cmd(sim: Sim, cmd: int) -> void:
+	if cmd == 0:
+		return
+	if cmd & CMD_RESET:
+		sim.reset_positions()
+	if cmd & CMD_UNITS_FREEZE:
+		sim.set_units_frozen(true)
+	if cmd & CMD_UNITS_UNFREEZE:
+		sim.set_units_frozen(false)
+	if cmd & CMD_BALL_FREEZE:
+		sim.set_ball_frozen(true)
+	if cmd & CMD_BALL_UNFREEZE:
+		sim.set_ball_frozen(false)
+
+func _physics_process(delta: float) -> void:
+	if _runner == null or _runner.sim == null or _slots == 0:
+		return
+	if _is_server():
+		_server_physics()
+	elif _is_client():
+		_client_physics(delta)
+
+## =============================== SERVER ======================================================
+
+## Vom SimRunner (game_manager.gd ruft freeze_all/reset_round): gilt ab dem naechsten Tick fuer alle.
+func queue_cmd(cmd: int) -> void:
+	_pending_cmd |= cmd
+
+func _server_physics() -> void:
+	if not _started:
+		var auth: Node = get_tree().get_first_node_in_group("net_auth")
+		if auth == null or auth.peer_of_slot.size() < _slots:
+			return
+		_started = true
+		rpc("s_start", _server_tick, _runner.sim.state)
+		print("net: alle Spieler da, Match startet")
+	var sim: Sim = _runner.sim
+	_server_tick += 1
+	var t: int = _server_tick
+	var vec := PackedInt64Array()
+	vec.resize(_slots + 1)
+	for s in range(_slots):
+		var fut: Dictionary = _future[s]
+		if fut.has(t):
+			var f: int = fut[t]
+			fut.erase(t)
+			_sticky[s] = f & Sim.IN_DIR_MASK
+			_pending_ev[s] |= f & EVENT_BITS
+		vec[s] = _sticky[s] | _pending_ev[s]
+		_pending_ev[s] = 0
+	vec[_slots] = _pending_cmd
+	_pending_cmd = 0
+	apply_cmd(sim, vec[_slots])
+	sim.step(vec.slice(0, _slots))
+	_runner.handle_events(sim.events)
+	_runner.sync_views()
+	if _bundle.is_empty():
+		_bundle_first = t
+	_bundle.append(vec)
+	if _bundle.size() >= SEND_EVERY_TICKS:
+		rpc("s_inputs", _bundle_first, _bundle, _margins)
+		_bundle = []
+	if t % CHECK_EVERY_TICKS == 0:
+		rpc("s_check", t, sim.checksum())
+	if t % STATUS_EVERY_TICKS == 0 and _game_manager:
+		rpc("s_status", _game_manager.score_player, _game_manager.score_ai, _game_manager.match_time_remaining, _game_manager.match_phase, _game_manager.overtime_elapsed)
+
+## Client -> Server: Eingabe fuer einen (zukuenftigen) Tick.
+@rpc("any_peer", "reliable", "call_remote")
+func c_input(tick: int, inp: int) -> void:
+	if not _is_server() or _slots == 0:
+		return
+	var auth: Node = get_tree().get_first_node_in_group("net_auth")
+	if auth == null:
+		return
+	var slot: int = auth.slot_of_peer.get(multiplayer.get_remote_sender_id(), -1)
+	if slot < 0 or slot >= _slots:
+		return
+	inp &= Sim.IN_DIR_MASK | EVENT_BITS
+	_margins[slot] = tick - _server_tick
+	if tick > _server_tick:
+		var fut: Dictionary = _future[slot]
+		# Mehrere Nachrichten fuer denselben Tick: letzte Richtung, alle Aktionen.
+		var prev: int = fut.get(tick, 0)
+		fut[tick] = (inp & Sim.IN_DIR_MASK) | ((prev | inp) & EVENT_BITS)
 	else:
-		node.global_position = node.global_position.lerp(target, k)
-	node.rotation = rot
-	# Lokale Physik soll diese reinen Anzeige-Objekte nicht zusaetzlich weiterschieben.
-	node.linear_velocity = Vector2.ZERO
-	node.angular_velocity = 0.0
+		# Zu spaet: gilt ab dem naechsten Server-Tick (Client wird per Rollback korrigiert).
+		_sticky[slot] = inp & Sim.IN_DIR_MASK
+		_pending_ev[slot] |= inp & EVENT_BITS
 
-## Eigene Einheit: Server-Position auf "jetzt" hochrechnen und nur korrigieren, wenn die
-## Vorhersage danach noch spuerbar abweicht (z.B. Zusammenstoss, den nur der Server kennt).
-func _physics_process_client(delta: float) -> void:
-	if _own_unit == null or not _has_own_server_pos or not is_instance_valid(_own_unit):
+## Client -> Server: Pruefsumme passte nicht, bitte kompletten Zustand.
+@rpc("any_peer", "reliable", "call_remote")
+func c_need_state() -> void:
+	if not _is_server():
 		return
-	# Server hat alle eingefroren (nach Tor: Wiederholung, Reset, Countdown): eigene Figur
-	# stoppt ebenfalls und zeigt einfach die Server-Position (z.B. Wiederholung, Anstosspunkt).
-	_own_unit.freeze = _own_server_frozen
-	if _own_server_frozen:
-		# Verlauf vor dem Einfrieren passt nach Reset/Wiederholung nicht mehr.
-		_own_unit.predict_history.clear()
-		_own_unit.global_position = _own_unit.global_position.lerp(_own_server_pos, minf(1.0, 20.0 * delta)) \
-			if _own_unit.global_position.distance_to(_own_server_pos) < TELEPORT_DISTANCE else _own_server_pos
-		return
-	if not _new_own_state:
-		return
-	_new_own_state = false
-	# Exakter Abgleich: der Server meldet, bis zu welchem Client-Tick er unsere Eingaben
-	# verarbeitet hat (ack). Seine Position muss also unserer damaligen Vorhersage entsprechen
-	# (Verlauf[ack + 1], siehe player.gd). Nur wenn die abweicht (Zusammenstoss, Ballkontakt -
-	# Dinge, die nur der Server rechnet), wird korrigiert - und zwar weich ueber ein paar Ticks.
-	var history: Dictionary = _own_unit.predict_history
-	var predicted_then: Variant = history.get(_own_ack_tick + 1)
-	if predicted_then == null:
-		return
-	var error: Vector2 = _own_server_pos - (predicted_then as Vector2)
-	var distance: float = error.length()
-	if distance > TELEPORT_DISTANCE:
-		_own_unit.global_position += error
-		history.clear()
-	elif distance > 6.0:
-		# Kleine Abweichungen (Netz-Timing, wenige Pixel) bewusst ignorieren - das waere nur
-		# sichtbares Zittern ohne Nutzen.
-		var correction: Vector2 = error * 0.3
-		_own_unit.global_position += correction
-		# Bereits vorhergesagte, neuere Verlaufspunkte mitverschieben, sonst wuerde dieselbe
-		# Abweichung beim naechsten Snapshot nochmal korrigiert.
-		for tick in history.keys():
-			if tick > _own_ack_tick:
-				history[tick] = history[tick] + correction
+	print("net: Client braucht vollen Zustand (Pruefsumme abweichend)")
+	rpc_id(multiplayer.get_remote_sender_id(), "s_state", _server_tick, _runner.sim.state)
 
-## --- Ereignisse vom Server (Explosion, Wiederholung, Countdown, Ergebnis) ---------------------
-const GOAL_EXPLOSION_SCENE: PackedScene = preload("res://scenes/GoalExplosion.tscn")
+## =============================== CLIENT ======================================================
 
 @rpc("authority", "reliable", "call_remote")
+func s_start(tick: int, state: PackedInt64Array) -> void:
+	if not _is_client():
+		return
+	if _runner == null or _runner.sim == null or _slots == 0:
+		_early_start = [tick, state]
+		return
+	_reset_timeline(tick, state)
+	_started = true
+
+func _reset_timeline(tick: int, state: PackedInt64Array) -> void:
+	_runner.sim.state = state.duplicate()
+	_C = tick
+	_present = tick
+	_states = {tick: state.duplicate()}
+	_pred = {}
+	_conf = {}
+	_local = {}
+
+func _client_physics(delta: float) -> void:
+	_update_ping(delta)
+	if not _started:
+		return
+	_frame += 1
+	var steps: int = 1
+	# Uhr-Abgleich ueber den vom Server gemeldeten Vorlauf der eigenen Eingaben.
+	if _margin < TARGET_MARGIN_MIN - 8:
+		steps = 2
+	elif _margin < TARGET_MARGIN_MIN:
+		steps = 2 if _frame % 3 == 0 else 1
+	elif _margin > TARGET_MARGIN_MAX:
+		steps = 0 if _frame % 3 == 0 else 1
+	if _present - _C >= MAX_UNCONFIRMED_TICKS:
+		steps = 0
+	for _i in range(steps):
+		_client_advance()
+	if _frame % 1200 == 0:
+		print("net: %d Neuberechnungen (Tiefe %.1f), Vorlauf %d, voraus %d, Ping %d ms" % [_stat_rb, float(_stat_depth) / maxi(1, _stat_rb), _margin, _present - _C, int(_rtt * 1000.0)])
+		_stat_rb = 0
+		_stat_depth = 0
+	_sync_visuals(delta)
+
+func _own_unit() -> Node:
+	if _runner == null or _own_slot < 0 or _own_slot >= _runner.units.size():
+		return null
+	return _runner.units[_own_slot]
+
+func _client_advance() -> void:
+	var sim: Sim = _runner.sim
+	var t: int = _present + 1
+	var own: int = 0
+	var me: Node = _own_unit()
+	if me and me.has_method("take_sim_input"):
+		own = me.take_sim_input()
+	_local[t] = own
+	var vec: PackedInt64Array = _predicted_vec(t)
+	apply_cmd(sim, vec[_slots])
+	sim.step(vec.slice(0, _slots))
+	_present = t
+	_states[t] = sim.state.duplicate()
+	_pred[t] = vec
+	if own != _last_sent or (own & EVENT_BITS) != 0 or t % HEARTBEAT_TICKS == 0:
+		rpc_id(1, "c_input", t, own)
+		_last_sent = own & Sim.IN_DIR_MASK
+
+## Eingaben fuer einen noch nicht bestaetigten Tick: eigene wie gedrueckt, andere wie zuletzt
+## bestaetigt (nur Richtung - Aktionen wie Schuss werden nicht wiederholt), kein Befehl.
+func _predicted_vec(t: int) -> PackedInt64Array:
+	if _conf.has(t):
+		return _conf[t]
+	var vec := PackedInt64Array()
+	vec.resize(_slots + 1)
+	for s in range(_slots):
+		if s == _own_slot:
+			vec[s] = _local.get(t, 0)
+		else:
+			vec[s] = _last_conf_vec[s] & Sim.IN_DIR_MASK
+	vec[_slots] = 0
+	return vec
+
+## Server -> Client: tatsaechlich verwendete Eingaben ab first_tick (ein Vektor pro Tick).
+@rpc("authority", "reliable", "call_remote")
+func s_inputs(first_tick: int, vecs: Array, margins: PackedInt64Array) -> void:
+	if not _is_client() or not _started:
+		return
+	if _own_slot >= 0 and _own_slot < margins.size():
+		_margin = margins[_own_slot]
+	var mismatch: int = -1
+	var last_tick: int = first_tick + vecs.size() - 1
+	for i in range(vecs.size()):
+		var t: int = first_tick + i
+		if t <= _C:
+			continue
+		var vec: PackedInt64Array = vecs[i]
+		_conf[t] = vec
+		_last_conf_vec = vec
+		if mismatch < 0 and (t > _present or _pred.get(t) != vec):
+			mismatch = t
+	if last_tick <= _C:
+		return
+	if mismatch >= 0:
+		_rollback(mismatch, maxi(last_tick, _present))
+	_C = last_tick
+	# Alte Daten wegraeumen (bestaetigt = nie wieder gebraucht).
+	for d in [_pred, _conf, _local]:
+		for k in d.keys():
+			if k < _C:
+				d.erase(k)
+	for k in _states.keys():
+		if k < _C - 2 * CHECK_EVERY_TICKS:
+			_states.erase(k)
+
+## Ab Tick m neu rechnen bis Tick to (inklusive).
+func _rollback(m: int, to: int) -> void:
+	var sim: Sim = _runner.sim
+	var before: Array = _display_positions()
+	var base: Variant = _states.get(m - 1)
+	if base == null:
+		return
+	sim.state = (base as PackedInt64Array).duplicate()
+	var teleport: bool = false
+	for t in range(m, to + 1):
+		var vec: PackedInt64Array = _predicted_vec(t)
+		if vec[_slots] & CMD_RESET:
+			teleport = true
+		apply_cmd(sim, vec[_slots])
+		sim.step(vec.slice(0, _slots))
+		_states[t] = sim.state.duplicate()
+		_pred[t] = vec
+	_present = to
+	_stat_rb += 1
+	_stat_depth += to - m + 1
+	# Sichtbaren Sprung weich ausblenden.
+	var after: Array = _sim_positions()
+	for i in range(_offsets.size()):
+		if teleport:
+			_offsets[i] = Vector2.ZERO
+			continue
+		var off: Vector2 = _offsets[i] + (before[i] - after[i])
+		_offsets[i] = off if off.length() < SMOOTH_MAX else Vector2.ZERO
+
+func _sim_positions() -> Array:
+	var sim: Sim = _runner.sim
+	var out: Array = []
+	for i in range(_slots):
+		out.append(sim.unit_pos(i))
+	out.append(sim.ball_pos())
+	return out
+
+func _display_positions() -> Array:
+	var cur: Array = _sim_positions()
+	for i in range(cur.size()):
+		cur[i] += _offsets[i]
+	return cur
+
+## Anzeige = Simulation + abklingende Korrektur.
+func _sync_visuals(delta: float) -> void:
+	_runner.sync_views()
+	var replaying: bool = _runner._replay_controller and _runner._replay_controller.get("_playing")
+	var k: float = exp(-SMOOTH_DECAY * delta)
+	for i in range(_offsets.size()):
+		_offsets[i] = _offsets[i] * k
+		if replaying:
+			continue
+		var node: Node = _runner.units[i] if i < _slots else _runner.football
+		node.global_position += _offsets[i]
+
+## Server -> Client: Pruefsumme des Server-Zustands nach Tick t.
+@rpc("authority", "reliable", "call_remote")
+func s_check(t: int, checksum: int) -> void:
+	if not _is_client() or not _started:
+		return
+	var st: Variant = _states.get(t)
+	if st == null or t > _C:
+		return
+	var tmp := Sim.new()
+	tmp.state = st
+	if tmp.checksum() != checksum:
+		push_warning("net: ABWEICHUNG bei Tick %d - hole vollen Zustand" % t)
+		print("DESYNC tick ", t)
+		rpc_id(1, "c_need_state")
+
+@rpc("authority", "reliable", "call_remote")
+func s_state(tick: int, state: PackedInt64Array) -> void:
+	if not _is_client():
+		return
+	var to: int = maxi(_present, tick)
+	var keep_local: Dictionary = _local
+	_reset_timeline(tick, state)
+	for k in keep_local.keys():
+		if k > tick:
+			_local[k] = keep_local[k]
+	if to > tick:
+		_rollback(tick + 1, to)
+
+@rpc("authority", "unreliable", "call_remote")
+func s_status(score_player: int, score_ai: int, time_remaining: float, phase: String, overtime_elapsed: float) -> void:
+	if not _is_client() or _game_manager == null:
+		return
+	_game_manager.score_player = score_player
+	_game_manager.score_ai = score_ai
+	_game_manager.match_phase = phase
+	var hud: Node = _game_manager.hud
+	if hud:
+		hud.set_score(score_player, score_ai)
+		if phase == "overtime":
+			hud.set_match_overtime_elapsed(overtime_elapsed)
+		else:
+			hud.set_match_time(time_remaining)
+
+## =============================== Ereignisse (beide Richtungen) =============================
+
+## Server -> Clients: sichtbare Ereignisse (Explosion, Wiederholung, Countdown, Banner, Ergebnis).
+@rpc("authority", "reliable", "call_remote")
 func net_event(event_name: String, args: Array) -> void:
-	if MatchConfig.session_kind != MatchConfig.SessionKind.ONLINE_CLIENT:
+	if not _is_client():
 		return
 	var hud: Node = _game_manager.hud if _game_manager else null
 	match event_name:
 		"goal_fx":
 			var explosion := GOAL_EXPLOSION_SCENE.instantiate()
 			explosion.position = args[0]
-			if _football:
-				_football.get_parent().add_child(explosion)
+			_runner.football.get_parent().add_child(explosion)
+			# Wiederholung spielt jeder Client aus seiner eigenen Aufzeichnung ab.
+			var recorder: Node = get_node_or_null("../ReplayRecorder")
+			if recorder and _game_manager:
+				_replay_frames = recorder.get_recent_frames(_game_manager.replay_duration)
 		"replay_start":
-			if hud:
+			if _game_manager and _replay_frames.size() >= 2:
+				_game_manager.play_replay(_replay_frames)
+			elif hud:
 				hud.show_recording_badge()
-				hud.hide_dash_indicator()
 		"replay_end":
-			if hud:
-				hud.hide_recording_badge()
-				hud.show_dash_indicator()
+			pass
 		"countdown":
+			var rc: Node = _runner._replay_controller
+			if rc and rc.get("_playing"):
+				rc.skip()
 			if hud:
 				hud.show_countdown(args[0])
 		"countdown_end":
@@ -305,29 +473,31 @@ func net_event(event_name: String, args: Array) -> void:
 			if hud:
 				hud.hide_banner()
 		"result":
-			# Server meldet aus Sicht des linken Teams ("player") - fuer Spieler im rechten Team
-			# umdrehen.
 			var left_won: bool = args[0]
 			var i_am_left: bool = MatchConfig.online_slot < (2 if MatchConfig.mode == "2v2" else 1)
 			if hud:
 				hud.show_match_result(left_won == i_am_left)
 
-## --- Ping -----------------------------------------------------------------------------------
+## =============================== Ping ========================================================
+
+func _update_ping(delta: float) -> void:
+	_ping_timer -= delta
+	if _ping_timer <= 0.0:
+		_ping_timer = 0.5
+		rpc_id(1, "net_ping", Time.get_ticks_msec())
+
 @rpc("any_peer", "unreliable", "call_remote")
 func net_ping(client_time_ms: int) -> void:
-	if MatchConfig.session_kind != MatchConfig.SessionKind.DEDICATED_SERVER:
+	if not _is_server():
 		return
 	rpc_id(multiplayer.get_remote_sender_id(), "net_pong", client_time_ms)
 
 @rpc("authority", "unreliable", "call_remote")
 func net_pong(client_time_ms: int) -> void:
-	if MatchConfig.session_kind != MatchConfig.SessionKind.ONLINE_CLIENT:
+	if not _is_client():
 		return
 	var sample: float = (Time.get_ticks_msec() - client_time_ms) / 1000.0
 	_rtt = lerpf(_rtt, sample, 0.3)
-	_show_ping()
-
-func _show_ping() -> void:
 	if _ping_label == null:
 		var layer := CanvasLayer.new()
 		layer.layer = 50
@@ -338,18 +508,3 @@ func _show_ping() -> void:
 		_ping_label.modulate = Color(1, 1, 1, 0.6)
 		layer.add_child(_ping_label)
 	_ping_label.text = "Ping: %d ms" % int(round(_rtt * 1000.0))
-
-func _rebuild_unit_cache() -> void:
-	_unit_by_id.clear()
-	for unit in get_tree().get_nodes_in_group("units"):
-		_unit_by_id[unit.unit_id] = unit
-		if "control_mode" in unit and unit.control_mode == "predicted":
-			_own_unit = unit
-			_own_unit_id = unit.unit_id
-	# Fremde Spieler sind auf dem Client feste (kinematische) Hindernisse: die eigene Figur
-	# prallt an ihnen ab statt hineinzufahren, schubst sie aber lokal nicht weg - wohin sie
-	# wirklich geschoben werden, entscheidet der Server.
-	for unit in _unit_by_id.values():
-		if unit != _own_unit:
-			unit.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
-			unit.freeze = true
