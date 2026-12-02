@@ -41,6 +41,8 @@ var _godot_executable: String = OS.get_executable_path()
 var _project_path: String = ProjectSettings.globalize_path("res://")
 
 func _ready() -> void:
+	# Nur Vermittlung - 30 Durchlaeufe/s reichen, spart Server-CPU.
+	Engine.max_fps = 30
 	_apply_cli_overrides()
 	var err_internal: Error = _internal_server.listen(listen_port)
 	var err_ws: Error = _ws_server.listen(ws_listen_port)

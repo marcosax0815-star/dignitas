@@ -13,6 +13,8 @@ extends Node
 ## unverschluesseltes ws:// auf localhost (siehe DEPLOYMENT.md).
 
 func _ready() -> void:
+	# Ohne Grenze laeuft ein Server ohne Bildschirm mit 100 % CPU; 240/s reicht fuer 120 Ticks + Netz.
+	Engine.max_fps = 240
 	var args: Dictionary = _parse_args()
 
 	var port: int = int(args.get("server-port", "0"))
