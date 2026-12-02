@@ -57,6 +57,15 @@ var shoot_request_timer: float = 0.0
 
 ## Nur "remote_input": zuletzt per submit_move-RPC empfangene Richtung.
 var net_move_direction: Vector2 = Vector2.ZERO
+## Nur "remote_input" (Server): Client-Tick der zuletzt empfangenen Eingabe und wie viele
+## Server-Ticks seitdem vergangen sind -> net_ack_tick = welcher Client-Tick dem aktuellen
+## Server-Zustand entspricht (fuer die exakte Korrektur der Vorhersage auf dem Client).
+var net_last_input_tick: int = 0
+var net_ticks_since_input: int = 0
+var net_ack_tick: int = 0
+## Nur "predicted" (Client): eigener Tick-Zaehler + Positionsverlauf {tick: Position}.
+var predict_tick: int = 0
+var predict_history: Dictionary = {}
 
 func _physics_process(delta: float) -> void:
 	move_direction = Vector2.ZERO
@@ -75,8 +84,10 @@ func _physics_process(delta: float) -> void:
 			queue_redraw()
 		if freeze:
 			return
-		# Nur Bewegung + Dash vorhersagen. Ballkontakt/Schuss entscheidet allein der Server
-		# (sonst wuerde der lokal angestossene Ball beim naechsten Snapshot zurueckspringen).
+		# Nur Bewegung + Dash vorhersagen. Ballkontakt/Schuss entscheidet allein der Server.
+		predict_tick += 1
+		predict_history[predict_tick] = global_position
+		predict_history.erase(predict_tick - 240)
 		move_direction = _read_local_input()
 		move(move_direction)
 		_process_dash(delta)
@@ -86,6 +97,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if control_mode == "remote_input":
+		net_ack_tick = net_last_input_tick + net_ticks_since_input
+		net_ticks_since_input += 1
 		move_direction = net_move_direction
 	else:
 		move_direction = _read_local_input()
@@ -204,10 +217,12 @@ func _input(event: InputEvent) -> void:
 ## Sender-Check gegen net_auth.peer_of_slot verhindert, dass ein Peer eine fremde Einheit
 ## steuert (er duerfte nur seinen eigenen zugewiesenen Slot ansprechen).
 @rpc("any_peer", "unreliable_ordered", "call_remote")
-func submit_move(direction: Vector2) -> void:
+func submit_move(direction: Vector2, client_tick: int = 0) -> void:
 	if control_mode != "remote_input" or not _sender_owns_this_slot():
 		return
 	net_move_direction = direction
+	net_last_input_tick = client_tick
+	net_ticks_since_input = 0
 
 @rpc("any_peer", "reliable", "call_remote")
 func submit_action(action: int) -> void:

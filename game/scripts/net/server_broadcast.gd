@@ -18,6 +18,7 @@ var _football: Football = null
 var _game_manager: Node = null
 
 func _ready() -> void:
+	add_to_group("server_broadcast")
 	_football = get_tree().get_first_node_in_group("football") as Football
 	# GameManager steht in Main.tscn NACH diesem Node - in _ready() ist er noch nicht in seiner
 	# Gruppe. Deshalb erst einen Frame spaeter nachschlagen (vorher kamen Punktestand, Zeit und
@@ -43,7 +44,8 @@ func _physics_process(delta: float) -> void:
 
 	var units_payload: Array = []
 	for unit in get_tree().get_nodes_in_group("units"):
-		units_payload.append([unit.unit_id, unit.global_position, unit.rotation, unit.linear_velocity, unit.freeze])
+		var ack: int = unit.net_ack_tick if "net_ack_tick" in unit else 0
+		units_payload.append([unit.unit_id, unit.global_position, unit.rotation, unit.linear_velocity, unit.freeze, ack])
 	var football_payload: Array = []
 	if _football:
 		football_payload = [_football.global_position, _football.rotation, _football.visible, _football.linear_velocity, _football.freeze]
@@ -64,12 +66,17 @@ func apply_snapshot(units_payload: Array, football_payload: Array, score_player:
 	_latest_units = units_payload
 	_latest_football = football_payload
 	_latest_time = Time.get_ticks_msec() / 1000.0
+	_snapshots.append([_latest_time, units_payload])
+	while _snapshots.size() > 16:
+		_snapshots.pop_front()
 	for entry in units_payload:
 		if entry[0] == _own_unit_id:
 			_own_server_pos = entry[1]
 			_own_server_vel = entry[3]
 			_own_server_frozen = entry[4]
+			_own_ack_tick = entry[5]
 			_has_own_server_pos = true
+			_new_own_state = true
 	if _game_manager:
 		_game_manager.score_player = score_player
 		_game_manager.score_ai = score_ai
@@ -106,6 +113,19 @@ var _own_server_pos: Vector2 = Vector2.ZERO
 var _own_server_vel: Vector2 = Vector2.ZERO
 var _has_own_server_pos: bool = false
 var _own_server_frozen: bool = false
+var _own_ack_tick: int = 0
+var _new_own_state: bool = false
+## Fuer die weiche Darstellung fremder Spieler: [Empfangszeit, units_payload], aelteste zuerst.
+var _snapshots: Array = []
+## Fremde Spieler werden so weit in der Vergangenheit gezeigt und zwischen zwei Snapshots
+## interpoliert - ruckelfrei, auch bei abrupten Richtungswechseln (anders als Vorausrechnen).
+const OPPONENT_INTERP_DELAY: float = 0.05
+## Lokal vorhergesagter Schuss: Ball fliegt sofort los, bis der Server ihn bestaetigt hat.
+var _kick_start_pos: Vector2 = Vector2.ZERO
+var _kick_velocity: Vector2 = Vector2.ZERO
+var _kick_start_time: float = -1.0
+var _kick_duration: float = 0.0
+const BALL_DAMP: float = 1.1
 
 ## Ping (Hin+Zurueck) in Sekunden, geglaettet. Startwert konservativ.
 var _rtt: float = 0.08
@@ -121,20 +141,62 @@ func _process(delta: float) -> void:
 		rpc_id(1, "net_ping", Time.get_ticks_msec())
 	if _latest_units.is_empty():
 		return
-	var lead: float = minf(Time.get_ticks_msec() / 1000.0 - _latest_time + _rtt, MAX_LEAD)
+	var now: float = Time.get_ticks_msec() / 1000.0
+	var lead: float = minf(now - _latest_time + _rtt, MAX_LEAD)
 	var k: float = 1.0 - exp(-FOLLOW_SHARPNESS * delta)
-	for entry in _latest_units:
+	_show_opponents(now)
+	if _football and _latest_football.size() == 5:
+		_football.visible = _latest_football[2]
+		if _kick_start_time >= 0.0 and now - _kick_start_time < _kick_duration:
+			# Vorhergesagter Schuss: gedaempfte Flugbahn wie die echte Ballphysik (linear_damp).
+			var t: float = now - _kick_start_time
+			_football.global_position = _kick_start_pos + _kick_velocity / BALL_DAMP * (1.0 - exp(-BALL_DAMP * t))
+			_football.linear_velocity = Vector2.ZERO
+		else:
+			_kick_start_time = -1.0
+			var ball_lead: float = 0.0 if _latest_football[4] else lead
+			_follow(_football, _latest_football[0] + _latest_football[3] * ball_lead, _latest_football[1], k)
+
+## Fremde Spieler: zwischen den zwei Snapshots um (jetzt - OPPONENT_INTERP_DELAY) interpolieren.
+func _show_opponents(now: float) -> void:
+	if _snapshots.is_empty():
+		return
+	var render_time: float = now - OPPONENT_INTERP_DELAY
+	var older: Array = _snapshots[0]
+	var newer: Array = _snapshots[0]
+	for i in range(_snapshots.size()):
+		if _snapshots[i][0] <= render_time:
+			older = _snapshots[i]
+			newer = _snapshots[mini(i + 1, _snapshots.size() - 1)]
+	var span: float = newer[0] - older[0]
+	var t: float = clampf((render_time - older[0]) / span, 0.0, 1.0) if span > 0.0 else 1.0
+	var older_by_id: Dictionary = {}
+	for entry in older[1]:
+		older_by_id[entry[0]] = entry
+	for entry in newer[1]:
 		if entry[0] == _own_unit_id:
 			continue
 		var node: Node = _unit_by_id.get(entry[0])
-		if node:
-			# Eingefrorene Einheiten (Wiederholung, Anstoss) nicht vorausrechnen.
-			var unit_lead: float = 0.0 if entry[4] else lead
-			_follow(node, entry[1] + entry[3] * unit_lead, entry[2], k)
-	if _football and _latest_football.size() == 5:
-		var ball_lead: float = 0.0 if _latest_football[4] else lead
-		_follow(_football, _latest_football[0] + _latest_football[3] * ball_lead, _latest_football[1], k)
-		_football.visible = _latest_football[2]
+		if node == null:
+			continue
+		var from: Array = older_by_id.get(entry[0], entry)
+		var a: Vector2 = from[1]
+		var b: Vector2 = entry[1]
+		node.global_position = b if a.distance_to(b) > TELEPORT_DISTANCE else a.lerp(b, t)
+		node.rotation = lerp_angle(from[2], entry[2], t)
+		node.linear_velocity = Vector2.ZERO
+		node.angular_velocity = 0.0
+
+## Von net_player_channel.gd beim Schuss-Klick: Ball lokal sofort losfliegen lassen. Haelt so
+## lange, bis die Server-Bestaetigung (ca. ein Ping) da sein muesste, dann uebernimmt wieder
+## der Server-Ball - stimmt der Schuss, sitzt der dann praktisch an derselben Stelle.
+func predict_kick(kick_velocity: Vector2) -> void:
+	if _football == null or _latest_football.size() < 5:
+		return
+	_kick_start_pos = _football.global_position
+	_kick_velocity = _latest_football[3] + kick_velocity
+	_kick_start_time = Time.get_ticks_msec() / 1000.0
+	_kick_duration = clampf(_rtt + 0.06, 0.06, 0.3)
 
 func _follow(node: Node, target: Vector2, rot: float, k: float) -> void:
 	if node.global_position.distance_to(target) > TELEPORT_DISTANCE:
@@ -155,17 +217,37 @@ func _physics_process_client(delta: float) -> void:
 	# stoppt ebenfalls und zeigt einfach die Server-Position (z.B. Wiederholung, Anstosspunkt).
 	_own_unit.freeze = _own_server_frozen
 	if _own_server_frozen:
+		# Verlauf vor dem Einfrieren passt nach Reset/Wiederholung nicht mehr.
+		_own_unit.predict_history.clear()
 		_own_unit.global_position = _own_unit.global_position.lerp(_own_server_pos, minf(1.0, 20.0 * delta)) \
 			if _own_unit.global_position.distance_to(_own_server_pos) < TELEPORT_DISTANCE else _own_server_pos
 		return
-	var lead: float = minf(Time.get_ticks_msec() / 1000.0 - _latest_time + _rtt, MAX_LEAD)
-	var server_now: Vector2 = _own_server_pos + _own_server_vel * lead
-	var error: Vector2 = server_now - _own_unit.global_position
+	if not _new_own_state:
+		return
+	_new_own_state = false
+	# Exakter Abgleich: der Server meldet, bis zu welchem Client-Tick er unsere Eingaben
+	# verarbeitet hat (ack). Seine Position muss also unserer damaligen Vorhersage entsprechen
+	# (Verlauf[ack + 1], siehe player.gd). Nur wenn die abweicht (Zusammenstoss, Ballkontakt -
+	# Dinge, die nur der Server rechnet), wird korrigiert - und zwar weich ueber ein paar Ticks.
+	var history: Dictionary = _own_unit.predict_history
+	var predicted_then: Variant = history.get(_own_ack_tick + 1)
+	if predicted_then == null:
+		return
+	var error: Vector2 = _own_server_pos - (predicted_then as Vector2)
 	var distance: float = error.length()
 	if distance > TELEPORT_DISTANCE:
-		_own_unit.global_position = server_now
-	elif distance > 18.0:
-		_own_unit.global_position += error * minf(1.0, 6.0 * delta)
+		_own_unit.global_position += error
+		history.clear()
+	elif distance > 6.0:
+		# Kleine Abweichungen (Netz-Timing, wenige Pixel) bewusst ignorieren - das waere nur
+		# sichtbares Zittern ohne Nutzen.
+		var correction: Vector2 = error * 0.3
+		_own_unit.global_position += correction
+		# Bereits vorhergesagte, neuere Verlaufspunkte mitverschieben, sonst wuerde dieselbe
+		# Abweichung beim naechsten Snapshot nochmal korrigiert.
+		for tick in history.keys():
+			if tick > _own_ack_tick:
+				history[tick] = history[tick] + correction
 
 ## --- Ereignisse vom Server (Explosion, Wiederholung, Countdown, Ergebnis) ---------------------
 const GOAL_EXPLOSION_SCENE: PackedScene = preload("res://scenes/GoalExplosion.tscn")
@@ -243,5 +325,11 @@ func _rebuild_unit_cache() -> void:
 		if "control_mode" in unit and unit.control_mode == "predicted":
 			_own_unit = unit
 			_own_unit_id = unit.unit_id
-	# Keine Kollisions-Ausnahmen: die eigene Einheit stoesst lokal sofort sichtbar gegen Ball
-	# und Spieler (fuehlt sich direkter an), der Server hat trotzdem immer das letzte Wort.
+	# Fremde Spieler werden leicht zeitversetzt (interpoliert) gezeigt - lokale Zusammenstoesse
+	# mit dieser Vergangenheits-Position wuerden die eigene Figur falsch wegschubsen. Die
+	# rechnet deshalb nur der Server. Mit dem Ball (auf "jetzt" hochgerechnet) bleibt die
+	# lokale Kollision, damit er sofort sichtbar reagiert.
+	if _own_unit:
+		for unit in _unit_by_id.values():
+			if unit != _own_unit:
+				_own_unit.add_collision_exception_with(unit)
