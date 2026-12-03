@@ -54,7 +54,7 @@ script = ExtResource("9")
 theme_override_fonts/font = SubResource("FontVariation_orbitron")
 theme_override_font_sizes/font_size = 26
 horizontal_alignment = 1
-text = "ÜBERSICHT"
+text = "STATS"
 
 [node name="RowsContainer" type="VBoxContainer" parent="StatsOverlay"]
 theme_override_constants/separation = 4
@@ -102,7 +102,7 @@ offset_top = 835.0
 offset_right = 1580.0
 offset_bottom = 880.0
 theme_override_font_sizes/font_size = 16
-text = "Wiederholung überspringen"
+text = "SKIP"
 
 [node name="MenuButton" type="Button" parent="."]
 offset_left = 1480.0
@@ -110,7 +110,7 @@ offset_top = 15.0
 offset_right = 1590.0
 offset_bottom = 55.0
 theme_override_font_sizes/font_size = 16
-text = "Menü"
+text = "Menu"
 
 [node name="LeaveMenuPanel" type="Panel" parent="."]
 visible = false
@@ -126,7 +126,7 @@ offset_right = 1200.0
 offset_bottom = 140.0
 theme_override_font_sizes/font_size = 56
 horizontal_alignment = 1
-text = "Menü"
+text = "Menu"
 
 [node name="OptionsButton" type="Button" parent="LeaveMenuPanel"]
 offset_left = 350.0
@@ -134,7 +134,7 @@ offset_top = 320.0
 offset_right = 850.0
 offset_bottom = 420.0
 theme_override_font_sizes/font_size = 26
-text = "Optionen"
+text = "Options"
 
 [node name="LeaveGameButton" type="Button" parent="LeaveMenuPanel"]
 offset_left = 350.0
@@ -142,7 +142,7 @@ offset_top = 460.0
 offset_right = 850.0
 offset_bottom = 560.0
 theme_override_font_sizes/font_size = 26
-text = "Spiel verlassen"
+text = "Leave Match"
 
 [node name="MenuBackButton" type="Button" parent="LeaveMenuPanel"]
 offset_left = 350.0
@@ -150,7 +150,7 @@ offset_top = 600.0
 offset_right = 850.0
 offset_bottom = 700.0
 theme_override_font_sizes/font_size = 26
-text = "Zurück"
+text = "Back"
 
 [node name="OptionsPanel" type="Panel" parent="."]
 visible = false
@@ -166,7 +166,7 @@ offset_right = 1200.0
 offset_bottom = 140.0
 theme_override_font_sizes/font_size = 56
 horizontal_alignment = 1
-text = "Optionen"
+text = "Options"
 
 [node name="ControlsButton" type="Button" parent="OptionsPanel"]
 offset_left = 350.0
@@ -174,7 +174,7 @@ offset_top = 320.0
 offset_right = 850.0
 offset_bottom = 420.0
 theme_override_font_sizes/font_size = 26
-text = "Steuerung"
+text = "Controls"
 
 [node name="OptionsBackButton" type="Button" parent="OptionsPanel"]
 offset_left = 350.0
@@ -182,7 +182,7 @@ offset_top = 460.0
 offset_right = 850.0
 offset_bottom = 560.0
 theme_override_font_sizes/font_size = 26
-text = "Zurück"
+text = "Back"
 
 [node name="ControlsPanel" type="Panel" parent="."]
 visible = false
@@ -199,7 +199,7 @@ offset_right = 1200.0
 offset_bottom = 100.0
 theme_override_font_sizes/font_size = 44
 horizontal_alignment = 1
-text = "Steuerung"
+text = "Controls"
 
 [node name="RowsContainer" type="VBoxContainer" parent="ControlsPanel"]
 offset_left = 350.0
@@ -214,7 +214,7 @@ offset_top = 640.0
 offset_right = 850.0
 offset_bottom = 700.0
 theme_override_font_sizes/font_size = 24
-text = "Zurück"
+text = "Back"
 
 [node name="CountdownLabel" type="Label" parent="."]
 visible = false

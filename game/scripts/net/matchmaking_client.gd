@@ -49,7 +49,7 @@ func start_search(mode: String) -> void:
 		return
 	_connecting = true
 	_searching = true
-	search_status.emit("Verbinde...")
+	search_status.emit("Connecting...")
 
 func cancel_search() -> void:
 	if _searching:
@@ -64,7 +64,7 @@ func _send(data: Dictionary) -> void:
 func _handle_message(msg: Dictionary) -> void:
 	var type: String = msg.get("type", "")
 	if type == "searching":
-		search_status.emit("Suche Gegner...")
+		search_status.emit("Searching for opponent...")
 	elif type == "match_found":
 		_searching = false
 		MatchConfig.online_ai_slots = []

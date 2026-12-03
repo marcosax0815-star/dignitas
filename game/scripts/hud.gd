@@ -125,7 +125,7 @@ func set_match_overtime_elapsed(seconds: float) -> void:
 func show_match_result(player_won: bool) -> void:
 	var winner: String = scoreboard.left_label if player_won else scoreboard.right_label
 	# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes (v.a. nach "1") kaum sichtbar.
-	show_banner("%s  GEWINNT!" % winner)
+	show_banner("%s  WINS!" % winner)
 
 ## Fuer grosse Ankuendigungstexte in der Dignitas-Schriftart (Orbitron) - z.B. "VERLÄNGERUNG!".
 ## Anders als show_countdown() (die nur fuer einzelne, riesige Ziffern gedacht ist und laengere
@@ -158,7 +158,7 @@ func _on_replay_skip_pressed() -> void:
 			return
 		_skip_voted = true
 		replay_skip_button.disabled = true
-		replay_skip_button.text = "WARTE..."
+		replay_skip_button.text = "WAITING..."
 		var net: Node = get_node_or_null("../ServerBroadcast")
 		if net and net.has_method("vote_skip"):
 			net.vote_skip()
@@ -167,13 +167,13 @@ func _on_replay_skip_pressed() -> void:
 
 ## Online: Stand der Stimmen anzeigen, z.B. "WARTE  1/2".
 func set_skip_votes(count: int, total: int) -> void:
-	var word: String = "WARTE" if _skip_voted else "ÜBERSPRINGEN"
+	var word: String = "WAITING" if _skip_voted else "SKIP"
 	replay_skip_button.text = "%s  %d/%d" % [word, count, total]
 
 func show_replay_skip() -> void:
 	_skip_voted = false
 	replay_skip_button.disabled = false
-	replay_skip_button.text = "ÜBERSPRINGEN"
+	replay_skip_button.text = "SKIP"
 	replay_skip_button.visible = true
 
 func hide_replay_skip() -> void:
@@ -189,7 +189,7 @@ func hide_recording_badge() -> void:
 
 ## Ueberspringen-Button: Aussehen kommt aus dem gemeinsamen Theme (theme/main_theme.tres).
 func _style_skip_button() -> void:
-	replay_skip_button.text = "ÜBERSPRINGEN"
+	replay_skip_button.text = "SKIP"
 	replay_skip_button.size = Vector2(250, 44)
 	replay_skip_button.add_theme_font_size_override("font_size", 16)
 	if not MatchConfig.showcase:

@@ -117,7 +117,7 @@ func _create_discord_button() -> void:
 	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 	b.size = Vector2(72, 52)
 	b.pivot_offset = b.size / 2.0
-	b.tooltip_text = "Zu unserem Discord"
+	b.tooltip_text = "Join our Discord"
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.pressed.connect(func() -> void: OS.shell_open(DISCORD_URL))
 	b.mouse_entered.connect(func() -> void:
@@ -187,7 +187,7 @@ func _on_mp_mode_selected(mode: String) -> void:
 	Analytics.event("Multiplayer-Suche", {"modus": mode})
 	MatchConfig.mode = mode
 	mp_mode_panel.visible = false
-	searching_label.text = "Verbinde..."
+	searching_label.text = "Connecting..."
 	searching_panel.visible = true
 	_ai_fallback_left = AI_FALLBACK_SECONDS
 	_search_active = true
@@ -211,9 +211,9 @@ func _update_ai_fallback_label() -> void:
 		return
 	var secs: int = maxi(0, ceili(_ai_fallback_left))
 	if MatchConfig.mode == "2v2":
-		ai_fallback_label.text = "In %d Sekunden: wer gerade sucht, spielt zusammen gegen die KI" % secs
+		ai_fallback_label.text = "In %d seconds everyone who is searching plays together vs AI" % secs
 	else:
-		ai_fallback_label.text = "Kein Gegner? In %d Sekunden spielst du gegen die KI" % secs
+		ai_fallback_label.text = "No opponent? In %d seconds you'll play vs AI" % secs
 
 ## Kein Gegner (Server meldet "no_match", oder er antwortet nicht): Suche beenden und ein normales
 ## Offline-Match gegen die KI starten.
@@ -222,7 +222,7 @@ func _start_ai_fallback() -> void:
 		return
 	_search_active = false
 	matchmaking_client.cancel_search()
-	searching_label.text = "Kein Gegner gefunden - Spiel gegen die KI"
+	searching_label.text = "No opponent found - playing vs AI"
 	ai_fallback_label.text = ""
 	await get_tree().create_timer(1.0).timeout
 	if not is_inside_tree():
@@ -244,14 +244,14 @@ func _on_search_failed(reason: String) -> void:
 	_update_ai_fallback_label()
 	if reason == "version_client_old":
 		# Im Browser ist noch eine alte Version geladen -> Seite neu laden holt die neue.
-		searching_label.text = "Neue Version - Seite wird neu geladen..."
+		searching_label.text = "New version - reloading..."
 		if OS.has_feature("web"):
 			get_tree().create_timer(1.5).timeout.connect(func() -> void: JavaScriptBridge.eval("location.reload()"))
 		return
 	if reason == "version_server_old":
-		searching_label.text = "Server wird gerade aktualisiert.\nBitte in 1-2 Minuten nochmal versuchen."
+		searching_label.text = "The server is updating.\nPlease try again in 1-2 minutes."
 		return
-	searching_label.text = "Fehler bei der Suche (%s). Nochmal versuchen?" % reason
+	searching_label.text = "Search failed (%s). Try again?" % reason
 
 ## Bei match_found: eigene WebSocket-Verbindung zum zugewiesenen dedizierten Match-Server
 ## aufbauen (WebSocket statt ENet, damit das auch im Browser-Export funktioniert). Der
@@ -266,12 +266,12 @@ func _on_match_found(host: String, port: int, slot: int, _team: String, token: S
 	MatchConfig.online_server_port = port
 	MatchConfig.online_slot = slot
 	MatchConfig.online_token = token
-	searching_label.text = "Verbinde mit Match-Server..."
+	searching_label.text = "Connecting to match server..."
 
 	var peer := WebSocketMultiplayerPeer.new()
 	var err: Error = peer.create_client(NetConfig.match_server_url(host, port))
 	if err != OK:
-		searching_label.text = "Verbindung zum Match-Server fehlgeschlagen (Fehler %d)." % err
+		searching_label.text = "Could not connect to the match server (error %d)." % err
 		return
 	multiplayer.multiplayer_peer = peer
 	_connect_resolved = false
@@ -287,11 +287,11 @@ func _on_match_server_connected() -> void:
 
 func _on_match_server_connect_failed() -> void:
 	_connect_resolved = true
-	searching_label.text = "Verbindung zum Match-Server fehlgeschlagen."
+	searching_label.text = "Could not connect to the match server."
 
 func _on_match_server_connect_timeout() -> void:
 	if _connect_resolved:
 		return
 	_connect_resolved = true
 	multiplayer.multiplayer_peer = null
-	searching_label.text = "Zeitüberschreitung beim Verbinden zum Match-Server."
+	searching_label.text = "Timed out connecting to the match server."

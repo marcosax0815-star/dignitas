@@ -22,7 +22,7 @@ const BOTTOM_HEIGHT: float = 84.0
 @export var accent_color: Color = Color(1, 1, 1, 0.9)
 @export var line_width: float = 2.5
 @export var flourish_length: float = 14.0
-@export var title_text: String = "WIEDERHOLUNG"
+@export var title_text: String = "REPLAY"
 @export var title_font_size: int = 20
 ## Wie schnell die Balken herein-/hinausgleiten (Anteil pro Sekunde).
 @export var slide_speed: float = 5.0

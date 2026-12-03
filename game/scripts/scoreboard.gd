@@ -19,8 +19,8 @@ const FONT: FontFile = preload("res://fonts/Orbitron.ttf")
 
 var player_score: int = 0
 var ai_score: int = 0
-var left_label: String = "SPIELER"
-var right_label: String = "KI"
+var left_label: String = "PLAYER"
+var right_label: String = "AI"
 
 func set_score(new_player_score: int, new_ai_score: int) -> void:
 	player_score = new_player_score

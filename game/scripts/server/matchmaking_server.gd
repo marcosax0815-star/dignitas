@@ -218,7 +218,7 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 			var reason: String = "version_client_old" if version < NetVersion.VALUE else "version_server_old"
 			if version == 0:
 				# Ganz alte Version ohne Versions-Check zeigt den Text direkt an.
-				reason = "Neue Version auf " + public_host
+				reason = "New version at " + public_host
 			_send(client.ws, {"type": "error", "reason": reason})
 			return
 		var mode: String = msg.get("mode", "1v1")

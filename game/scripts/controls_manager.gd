@@ -8,12 +8,12 @@ const SAVE_PATH: String = "user://controls.cfg"
 
 ## Aktion -> Anzeigename für die UI.
 const ACTIONS: Dictionary = {
-	"move_up": "Hoch",
-	"move_down": "Runter",
-	"move_left": "Links",
-	"move_right": "Rechts",
-	"shoot": "Schuss",
-	"trap": "Annahme",
+	"move_up": "Up",
+	"move_down": "Down",
+	"move_left": "Left",
+	"move_right": "Right",
+	"shoot": "Shoot",
+	"trap": "Trap",
 	"dash": "Dash",
 }
 

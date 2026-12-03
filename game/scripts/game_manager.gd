@@ -88,8 +88,8 @@ func _start_overtime() -> void:
 	# show_countdown() ist nur fuer einzelne riesige Ziffern (3, 2, 1) gedacht und wuerde
 	# "VERLÄNGERUNG!" ueber den Bildschirmrand hinaus schieben.
 	if hud and hud.has_method("show_banner"):
-		hud.show_banner("VERLÄNGERUNG!")
-	_net_event("banner", ["VERLÄNGERUNG!"])
+		hud.show_banner("OVERTIME!")
+	_net_event("banner", ["OVERTIME!"])
 	await get_tree().create_timer(2.0).timeout
 	if match_phase == "finished":
 		return

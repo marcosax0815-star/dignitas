@@ -43,7 +43,7 @@ func refresh() -> void:
 	var online: bool = MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT
 	var other_number: int = 1
 
-	_add_row("SPIELER", "TORE", "VORLAGEN", "PARADEN", "PING", true)
+	_add_row("PLAYER", "GOALS", "ASSISTS", "SAVES", "PING", true)
 
 	var team_count: int = 0
 	var opponent_count: int = 0
@@ -51,25 +51,25 @@ func refresh() -> void:
 		var label: String
 		var ping: String
 		if u == human:
-			label = "Spieler 1" if online else "Spieler"
+			label = "Player 1" if online else "You"
 			ping = "0 ms"
 		elif online and u.has_method("compute_sim_input"):
 			ping = "-"
 			var ai_mate: bool = human != null and is_equal_approx(u.own_goal_x, human.own_goal_x)
-			label = "KI (Team)" if ai_mate else "KI"
+			label = "AI (Team)" if ai_mate else "AI"
 		elif online:
 			ping = "-"
 			other_number += 1
 			var mate: bool = human != null and is_equal_approx(u.own_goal_x, human.own_goal_x)
-			label = "Spieler %d%s" % [other_number, " (Team)" if mate else ""]
+			label = "Player %d%s" % [other_number, " (Team)" if mate else ""]
 		else:
 			ping = "-"
 			if human != null and is_equal_approx(u.own_goal_x, human.own_goal_x):
 				team_count += 1
-				label = "KI (Team) %d" % team_count
+				label = "AI (Team) %d" % team_count
 			else:
 				opponent_count += 1
-				label = "KI (Gegner) %d" % opponent_count
+				label = "AI (Opponent) %d" % opponent_count
 		_add_row(label, str(u.stat_goals), str(u.stat_assists), str(u.stat_saves), ping, false)
 
 	_relayout()

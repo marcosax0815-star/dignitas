@@ -48,7 +48,7 @@ offset_top = 440.0
 offset_right = 970.0
 offset_bottom = 520.0
 theme_override_font_sizes/font_size = 26
-text = "Offline Spielen"
+text = "Play Offline"
 
 [node name="MultiplayerButton" type="Button" parent="."]
 layout_mode = 0
@@ -66,7 +66,7 @@ offset_top = 650.0
 offset_right = 970.0
 offset_bottom = 730.0
 theme_override_font_sizes/font_size = 26
-text = "Optionen"
+text = "Options"
 
 [node name="MultiplayerModePanel" type="Control" parent="."]
 visible = false
@@ -80,7 +80,7 @@ offset_right = 1600.0
 offset_bottom = 430.0
 theme_override_font_sizes/font_size = 28
 horizontal_alignment = 1
-text = "Modus wählen"
+text = "Choose Mode"
 
 [node name="Mp1v1Button" type="Button" parent="MultiplayerModePanel"]
 offset_left = 550.0
@@ -104,7 +104,7 @@ offset_top = 600.0
 offset_right = 900.0
 offset_bottom = 655.0
 theme_override_font_sizes/font_size = 18
-text = "Zurück"
+text = "Back"
 
 [node name="SearchingPanel" type="Panel" parent="."]
 visible = false
@@ -119,7 +119,7 @@ offset_bottom = 450.0
 theme_override_fonts/font = SubResource("FontVariation_title")
 theme_override_font_sizes/font_size = 36
 horizontal_alignment = 1
-text = "Suche Gegner..."
+text = "Searching for opponent..."
 
 [node name="AiFallbackLabel" type="Label" parent="SearchingPanel"]
 offset_left = 0.0
@@ -139,7 +139,7 @@ offset_top = 500.0
 offset_right = 950.0
 offset_bottom = 560.0
 theme_override_font_sizes/font_size = 18
-text = "Abbrechen"
+text = "Cancel"
 
 [node name="MatchmakingClient" type="Node" parent="."]
 script = ExtResource("5")
@@ -156,7 +156,7 @@ offset_right = 1600.0
 offset_bottom = 230.0
 theme_override_font_sizes/font_size = 56
 horizontal_alignment = 1
-text = "Optionen"
+text = "Options"
 
 [node name="ControlsButton" type="Button" parent="OptionsPanel"]
 offset_left = 650.0
@@ -164,7 +164,7 @@ offset_top = 410.0
 offset_right = 950.0
 offset_bottom = 470.0
 theme_override_font_sizes/font_size = 23
-text = "Steuerung"
+text = "Controls"
 
 [node name="OptionsBackButton" type="Button" parent="OptionsPanel"]
 offset_left = 650.0
@@ -172,7 +172,7 @@ offset_top = 500.0
 offset_right = 950.0
 offset_bottom = 560.0
 theme_override_font_sizes/font_size = 23
-text = "Zurück"
+text = "Back"
 
 [node name="ControlsPanel" type="Panel" parent="."]
 visible = false
@@ -187,7 +187,7 @@ offset_right = 1600.0
 offset_bottom = 160.0
 theme_override_font_sizes/font_size = 44
 horizontal_alignment = 1
-text = "Steuerung"
+text = "Controls"
 
 [node name="RowsContainer" type="VBoxContainer" parent="ControlsPanel"]
 offset_left = 550.0
@@ -202,7 +202,7 @@ offset_top = 700.0
 offset_right = 950.0
 offset_bottom = 760.0
 theme_override_font_sizes/font_size = 23
-text = "Zurück"
+text = "Back"
 
 [node name="ModePanel" type="Control" parent="."]
 layout_mode = 0
@@ -217,7 +217,7 @@ offset_right = 1600.0
 offset_bottom = 430.0
 theme_override_font_sizes/font_size = 28
 horizontal_alignment = 1
-text = "Modus wählen"
+text = "Choose Mode"
 
 [node name="Mode1v1Button" type="Button" parent="ModePanel"]
 layout_mode = 0
@@ -253,4 +253,4 @@ offset_top = 600.0
 offset_right = 900.0
 offset_bottom = 655.0
 theme_override_font_sizes/font_size = 18
-text = "Zurück"
+text = "Back"

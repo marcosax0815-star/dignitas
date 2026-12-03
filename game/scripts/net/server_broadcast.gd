@@ -132,7 +132,7 @@ func on_sim_ready(slot_count: int, own_slot: int) -> void:
 	for i in range(_slots + 1):
 		_offsets.append(Vector2.ZERO)
 	if _is_client() and _game_manager and _game_manager.hud and _game_manager.hud.has_method("set_side_names"):
-		var word: String = "TEAM" if MatchConfig.mode == "2v2" else "SPIELER"
+		var word: String = "TEAM" if MatchConfig.mode == "2v2" else "PLAYER"
 		# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes kaum sichtbar.
 		_game_manager.hud.set_side_names(word + "  1", word + "  2")
 		_game_manager.hud.set_score(0, 0)
@@ -639,9 +639,9 @@ func net_event(event_name: String, args: Array) -> void:
 			var gone: int = args[0]
 			if hud and gone != MatchConfig.online_slot:
 				var mate_gone: bool = _team_of(gone) == _team_of(MatchConfig.online_slot)
-				hud.show_banner("MITSPIELER HAT VERLASSEN" if mate_gone else "EIN GEGNER HAT VERLASSEN")
+				hud.show_banner("YOUR TEAMMATE LEFT" if mate_gone else "AN OPPONENT LEFT")
 				get_tree().create_timer(2.5).timeout.connect(func() -> void:
-					if hud.match_result_label.text.ends_with("VERLASSEN"):
+					if hud.match_result_label.text.ends_with("LEFT"):
 						hud.hide_banner())
 		"result":
 			var left_won: bool = args[0]
@@ -649,8 +649,8 @@ func net_event(event_name: String, args: Array) -> void:
 				hud.show_match_result(left_won == _i_am_left())
 				if _left_slot >= 0 and _left_slot != MatchConfig.online_slot:
 					var mate: bool = _team_of(_left_slot) == _team_of(MatchConfig.online_slot)
-					var who: String = "MITSPIELER" if mate else "GEGNER"
-					hud.show_banner("%s HAT VERLASSEN\n%s" % [who, hud.match_result_label.text])
+					var who: String = "TEAMMATE" if mate else "OPPONENT"
+					hud.show_banner("%s LEFT\n%s" % [who, hud.match_result_label.text])
 
 func _i_am_left() -> bool:
 	return _team_of(MatchConfig.online_slot) == 0
