@@ -97,7 +97,7 @@ const B_VY: int = 11
 const B_PX: int = 12
 const B_PY: int = 13
 const UNITS_START: int = 14
-const U_STRIDE: int = 14
+const U_STRIDE: int = 15
 const U_X: int = 0
 const U_Y: int = 1
 const U_VX: int = 2
@@ -112,6 +112,10 @@ const U_DDY: int = 10
 const U_TRAP_T: int = 11
 const U_SHOOT_T: int = 12
 const U_TOUCHING: int = 13
+## 1 = Spieler hat das Match verlassen: Einheit ist aus dem Spiel (kein Bewegen, keine Kollision).
+const U_GONE: int = 14
+## Wohin eine entfernte Einheit geschoben wird (weit ausserhalb des Feldes).
+const GONE_POS: int = -1000000 * P
 
 var state: PackedInt64Array = PackedInt64Array()
 var unit_count: int = 0
@@ -244,6 +248,8 @@ func _build_geometry(s: float) -> void:
 func reset_positions() -> void:
 	for i in range(unit_count):
 		var b: int = UNITS_START + i * U_STRIDE
+		if state[b + U_GONE] != 0:
+			continue
 		state[b + U_X] = _start_x[i]
 		state[b + U_Y] = _start_y[i]
 		state[b + U_VX] = 0
@@ -263,6 +269,20 @@ func reset_positions() -> void:
 	state[B_PY] = _ball_start_y
 	state[G_BALL_VISIBLE] = 1
 
+## Spieler hat das Match verlassen (online 2v2): Einheit verschwindet dauerhaft vom Feld.
+func remove_unit(i: int) -> void:
+	if i < 0 or i >= unit_count:
+		return
+	var b: int = UNITS_START + i * U_STRIDE
+	for k in range(U_STRIDE):
+		state[b + k] = 0
+	state[b + U_GONE] = 1
+	state[b + U_X] = GONE_POS
+	state[b + U_Y] = GONE_POS
+
+func is_unit_gone(i: int) -> bool:
+	return state[UNITS_START + i * U_STRIDE + U_GONE] != 0
+
 func set_units_frozen(value: bool) -> void:
 	state[G_UNITS_FROZEN] = 1 if value else 0
 
@@ -278,12 +298,16 @@ func step(inputs) -> void:
 
 	if not units_frozen:
 		for i in range(unit_count):
+			if state[UNITS_START + i * U_STRIDE + U_GONE] != 0:
+				continue
 			_update_unit(i, int(inputs[i]) if i < inputs.size() else 0, ball_frozen)
 
 	# Daempfung
 	if not units_frozen:
 		for i in range(unit_count):
 			var b: int = UNITS_START + i * U_STRIDE
+			if state[b + U_GONE] != 0:
+				continue
 			state[b + U_VX] = state[b + U_VX] * UNIT_DAMP / N
 			state[b + U_VY] = state[b + U_VY] * UNIT_DAMP / N
 	state[B_PX] = state[B_X]
@@ -296,6 +320,8 @@ func step(inputs) -> void:
 	if not units_frozen:
 		for i in range(unit_count):
 			var b: int = UNITS_START + i * U_STRIDE
+			if state[b + U_GONE] != 0:
+				continue
 			state[b + U_X] += state[b + U_VX] / TICK_RATE
 			state[b + U_Y] += state[b + U_VY] / TICK_RATE
 	if not ball_frozen:
@@ -463,19 +489,29 @@ func _resolve_collisions(units_frozen: bool, ball_frozen: bool) -> void:
 		# Einheit <-> Einheit
 		for i in range(unit_count):
 			var bi: int = UNITS_START + i * U_STRIDE
+			if state[bi + U_GONE] != 0:
+				continue
 			for j in range(i + 1, unit_count):
 				var bj: int = UNITS_START + j * U_STRIDE
+				if state[bj + U_GONE] != 0:
+					continue
 				_circle_pair(bi, UNIT_RADIUS, UNIT_INV_MASS, bj, UNIT_RADIUS, UNIT_INV_MASS, E_UNIT_UNIT)
 		# Einheit <-> Ball
 		if not ball_frozen:
 			for i in range(unit_count):
+				if state[UNITS_START + i * U_STRIDE + U_GONE] != 0:
+					continue
 				_circle_pair(UNITS_START + i * U_STRIDE, UNIT_RADIUS, UNIT_INV_MASS, B_X, BALL_RADIUS, BALL_INV_MASS, E_UNIT_BALL)
 		# Einheit <-> statisch
 		for i in range(unit_count):
+			if state[UNITS_START + i * U_STRIDE + U_GONE] != 0:
+				continue
 			_static_shapes(UNITS_START + i * U_STRIDE, UNIT_RADIUS, MASK_UNIT)
 	elif not ball_frozen:
 		# Einheiten stehen still (unbeweglich), Ball laeuft trotzdem gegen sie.
 		for i in range(unit_count):
+			if state[UNITS_START + i * U_STRIDE + U_GONE] != 0:
+				continue
 			_circle_pair(UNITS_START + i * U_STRIDE, UNIT_RADIUS, 0, B_X, BALL_RADIUS, BALL_INV_MASS, E_UNIT_BALL)
 	if not ball_frozen:
 		_static_shapes(B_X, BALL_RADIUS, MASK_BALL)

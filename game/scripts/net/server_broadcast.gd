@@ -42,6 +42,8 @@ const CMD_UNITS_FREEZE: int = 2
 const CMD_UNITS_UNFREEZE: int = 4
 const CMD_BALL_FREEZE: int = 8
 const CMD_BALL_UNFREEZE: int = 16
+## Spieler hat verlassen (2v2, Team spielt weiter): Bit CMD_REMOVE_FIRST << Slot.
+const CMD_REMOVE_FIRST: int = 32
 
 const EVENT_BITS: int = Sim.IN_SHOOT | Sim.IN_TRAP | Sim.IN_DASH
 
@@ -80,6 +82,7 @@ var _replay_frames: Array = []
 var _early_start: Array = []
 var _left_slot: int = -1         ## wer das Match verlassen hat (fuer die Ergebnis-Anzeige)
 var _server_alive_time: float = 0.0
+var _gone_slots: Dictionary = {}  ## Server: Slots, die verlassen haben
 var _finished_time: float = -1.0
 ## Statistik fuer die Browser-Konsole (alle 10 s).
 var _stat_rb: int = 0
@@ -152,6 +155,9 @@ static func apply_cmd(sim: Sim, cmd: int) -> void:
 		sim.set_ball_frozen(true)
 	if cmd & CMD_BALL_UNFREEZE:
 		sim.set_ball_frozen(false)
+	for s in range(sim.unit_count):
+		if cmd & (CMD_REMOVE_FIRST << s):
+			sim.remove_unit(s)
 
 func _physics_process(delta: float) -> void:
 	if _runner == null or _runner.sim == null or _slots == 0:
@@ -168,11 +174,24 @@ func queue_cmd(cmd: int) -> void:
 	_pending_cmd |= cmd
 
 ## Server: Spieler weg -> sein Team verliert. Sind alle weg, beendet sich der Match-Prozess.
+## Im 2v2 spielt der Mitspieler alleine weiter (die Figur des Verlassenden verschwindet) - erst
+## wenn ein ganzes Team weg ist, gewinnt das andere.
 func _on_slot_disconnected(slot: int) -> void:
-	if _game_manager and _game_manager.has_method("forfeit"):
-		var left_team: bool = slot < (2 if MatchConfig.mode == "2v2" else 1)
-		_game_manager.forfeit(slot, left_team)
 	var auth: Node = get_tree().get_first_node_in_group("net_auth")
+	_gone_slots[slot] = true
+	var team_left: bool = false
+	for s in range(_slots):
+		if s != slot and _team_of(s) == _team_of(slot) and auth and auth.peer_of_slot.has(s):
+			team_left = true
+	if team_left and _slots > 0:
+		_sticky[slot] = 0
+		_pending_ev[slot] = 0
+		(_future[slot] as Dictionary).clear()
+		queue_cmd(CMD_REMOVE_FIRST << slot)
+		if _game_manager:
+			_game_manager._net_event("player_gone", [slot])
+	elif _game_manager and _game_manager.has_method("forfeit"):
+		_game_manager.forfeit(slot, _team_of(slot) == 0)
 	if auth == null or auth.peer_of_slot.is_empty():
 		print("net: alle Spieler weg, Match-Server beendet sich")
 		get_tree().create_timer(1.0).timeout.connect(get_tree().quit)
@@ -194,7 +213,7 @@ func _server_physics() -> void:
 	_server_housekeeping(1.0 / Sim.TICK_RATE)
 	if not _started:
 		var auth: Node = get_tree().get_first_node_in_group("net_auth")
-		if auth == null or auth.peer_of_slot.size() < _slots:
+		if auth == null or auth.peer_of_slot.size() + _gone_slots.size() < _slots:
 			return
 		_started = true
 		rpc("s_start", _server_tick, _runner.sim.state)
@@ -536,6 +555,15 @@ func net_event(event_name: String, args: Array) -> void:
 				hud.hide_banner()
 		"player_left":
 			_left_slot = args[0]
+		"player_gone":
+			# 2v2: einer ist weg, sein Mitspieler spielt alleine weiter.
+			var gone: int = args[0]
+			if hud and gone != MatchConfig.online_slot:
+				var mate_gone: bool = _team_of(gone) == _team_of(MatchConfig.online_slot)
+				hud.show_banner("MITSPIELER HAT VERLASSEN" if mate_gone else "EIN GEGNER HAT VERLASSEN")
+				get_tree().create_timer(2.5).timeout.connect(func() -> void:
+					if hud.match_result_label.text.ends_with("VERLASSEN"):
+						hud.hide_banner())
 		"result":
 			var left_won: bool = args[0]
 			if hud:

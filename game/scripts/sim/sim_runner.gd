@@ -133,6 +133,9 @@ func sync_views() -> void:
 		return
 	for i in range(units.size()):
 		units[i].global_position = sim.unit_pos(i)
+		var present: bool = not sim.is_unit_gone(i)
+		if units[i].visible != present:
+			units[i].visible = present
 	football.global_position = sim.ball_pos()
 	var vis: int = sim.state[Sim.G_BALL_VISIBLE]
 	if vis != _last_visible:
