@@ -44,6 +44,11 @@ func _ready() -> void:
 						_panel_child_positions[c] = n.position + c.position
 		_relayout()
 		get_viewport().size_changed.connect(_relayout)
+	if not MatchConfig.showcase:
+		var touch := Control.new()
+		touch.name = "TouchControls"
+		touch.set_script(preload("res://scripts/touch_controls.gd"))
+		add_child(touch)
 	match_result_label.visible = false
 	replay_skip_button.visible = false
 	_style_skip_button()

@@ -47,11 +47,18 @@ func _set_ring(on: bool) -> void:
 
 func _process(_delta: float) -> void:
 	# Absicherung (z.B. Maus ausserhalb des Fensters losgelassen, Wiederholung startet).
-	if _ring_on and (_in_replay() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+	if _ring_on and not _ring_by_touch and (_in_replay() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+		_set_ring(false)
+	if _ring_by_touch and _in_replay():
+		_ring_by_touch = false
 		_set_ring(false)
 
 func _input(event: InputEvent) -> void:
 	if not is_local_human:
+		return
+	# Auf dem Handy erzeugt jede Beruehrung auch einen "Maus"-Klick - die zaehlen hier nicht
+	# (dafuer gibt es die Touch-Buttons, touch_controls.gd).
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -76,9 +83,25 @@ func take_sim_input() -> int:
 		y -= 1
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 		y += 1
+	if x == 0 and y == 0:
+		var touch: Node = get_tree().get_first_node_in_group("touch_controls")
+		if touch and touch.is_active():
+			x = touch.axis.x
+			y = touch.axis.y
 	var v: int = Sim.dir_index_from_axes(x, y) | _pending_actions
 	_pending_actions = 0
 	return v
+
+## Vom Touch-Steuerkreuz (Handy): Schuss/Annahme/Dash wie Maus/Leertaste.
+func add_touch_action(bit: int) -> void:
+	_pending_actions |= bit
+
+var _ring_by_touch: bool = false
+
+## Touch: weisser Ring solange der SHOOT-Button gehalten wird.
+func set_touch_ring(on: bool) -> void:
+	_ring_by_touch = on and not _in_replay()
+	_set_ring(_ring_by_touch)
 
 func discard_pending_input() -> void:
 	_pending_actions = 0
