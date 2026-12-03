@@ -15,6 +15,9 @@ const PLAYER_SCENE: PackedScene = preload("res://scenes/Player.tscn")
 ## Farbe fuer das "rechte" Team bei Online-Matches (kein Host/Mitspieler-Unterschied mehr -
 ## beide Team-Slots sind gleichwertige echte Spieler).
 const AWAY_TEAM_COLOR: Color = Color(0, 0, 0, 1)
+## Gegner (offline und online) sind weiss, man selbst schwarz.
+const OPPONENT_COLOR: Color = Color(1, 1, 1, 1)
+const OWN_COLOR: Color = Color(0, 0, 0, 1)
 
 @export var left_goal_x: float = -32.0
 @export var right_goal_x: float = 2592.0
@@ -54,18 +57,18 @@ func _setup_offline(s: float) -> void:
 		var teammate2 := _spawn_ai(Vector2(640, 1180) * s, left_goal_x, right_goal_x)
 		teammate2.color = teammate_color
 		# Nur die drei gegnerischen 3v3-KIs sind "elite" - die Mitspieler bleiben normal.
-		_spawn_ai(Vector2(1920, 260) * s, right_goal_x, left_goal_x, true)
-		_spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x, true)
-		_spawn_ai(Vector2(1920, 1180) * s, right_goal_x, left_goal_x, true)
+		_spawn_ai(Vector2(1920, 260) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
+		_spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
+		_spawn_ai(Vector2(1920, 1180) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
 	elif MatchConfig.mode == "2v2":
 		var teammate := _spawn_ai(Vector2(640, 300) * s, left_goal_x, right_goal_x)
 		teammate.color = teammate_color
 		# Nur die beiden gegnerischen 2v2-KIs sind "elite" - der Mitspieler bleibt normal.
-		_spawn_ai(Vector2(1920, 500) * s, right_goal_x, left_goal_x, true)
-		_spawn_ai(Vector2(1920, 940) * s, right_goal_x, left_goal_x, true)
+		_spawn_ai(Vector2(1920, 500) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
+		_spawn_ai(Vector2(1920, 940) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
 	else:
 		# Gleich stark wie die gegnerischen 2v2-KIs.
-		_spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x, true)
+		_spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
 	_start_sim.call_deferred(s)
 
 ## Nach dem (verzoegerten) Einfuegen aller Einheiten: Simulation starten. Reihenfolge = Sim-
@@ -135,11 +138,11 @@ func _setup_online(s: float) -> void:
 		var team: String = _team_for_slot(slot)
 		var own_x: float = left_goal_x if team == "left" else right_goal_x
 		var target_x: float = right_goal_x if team == "left" else left_goal_x
-		# Aus Sicht dieses Rechners: man selbst ist immer weiss, ein Mitspieler hellblau (wie
-		# offline die KI-Mitspieler), die Gegner schwarz.
-		var tint: Color = AWAY_TEAM_COLOR
+		# Aus Sicht dieses Rechners: man selbst ist immer schwarz, ein Mitspieler hellblau (wie
+		# offline die KI-Mitspieler), die Gegner weiss.
+		var tint: Color = OPPONENT_COLOR
 		if slot == local_slot:
-			tint = Color(1, 1, 1, 1)
+			tint = OWN_COLOR
 		elif team == my_team:
 			tint = teammate_color
 		var is_local: bool = not is_server and slot == local_slot

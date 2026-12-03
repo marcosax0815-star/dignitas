@@ -12,7 +12,7 @@ start_speed = 160.0
 max_speed = 359.1
 acceleration = 2268.0
 stop_deceleration = 330.75
-color = Color(1, 1, 1, 1)
+color = Color(0, 0, 0, 1)
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]
 shape = SubResource("CircleShape2D_player")

@@ -11,7 +11,7 @@ extends BallUnit
 @export var shoot_ring_color: Color = Color(0.7, 0.7, 0.7, 0.35)
 ## Farbe, auf die der Ring beim Schiessen kurz aufleuchtet (schwarz - hebt sich vom dunkelblauen
 ## Punkte-Hintergrund ab).
-@export var shoot_ring_flash_color: Color = Color(0.0, 0.0, 0.0, 1.0)
+@export var shoot_ring_flash_color: Color = Color(1.0, 1.0, 1.0, 1.0)
 @export var shoot_ring_width: float = 4.0
 ## Wie lange das Aufleuchten beim Schuss dauert, bevor es wieder zum dezenten Grau abklingt.
 @export var shoot_ring_flash_duration: float = 0.15
@@ -82,8 +82,15 @@ func flash_shoot_ring() -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	super._draw()
+	# Andere (Online-)Spieler: normal wie jede Einheit (Fuellung + heller Rand).
+	if not is_local_human:
+		super._draw()
+		return
+	# Eigene Figur: komplett schwarz; beim Schiessen (und solange gehalten) erscheint der weisse
+	# Rand - derselbe Kreis wie bei den Gegnern.
+	draw_circle(Vector2.ZERO, radius, color, true, -1.0, true)
 	var t: float = clampf(shoot_flash_timer / shoot_ring_flash_duration, 0.0, 1.0) if shoot_ring_flash_duration > 0.0 else 0.0
-	var ring_color: Color = shoot_ring_color.lerp(shoot_ring_flash_color, t)
-	# Duenner Ring direkt ausserhalb der Figur (auf dem schwarzen Hintergrund gut zu sehen).
-	draw_arc(Vector2.ZERO, radius + shoot_ring_width / 2.0, 0, TAU, 48, ring_color, shoot_ring_width, true)
+	if t > 0.0:
+		var ring: Color = shoot_ring_flash_color
+		ring.a *= t
+		draw_arc(Vector2.ZERO, radius - outline_width / 2.0, 0, TAU, 48, ring, outline_width, true)
