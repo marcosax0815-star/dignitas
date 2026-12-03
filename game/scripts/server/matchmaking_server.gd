@@ -131,6 +131,11 @@ func _poll_ws_clients() -> void:
 func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 	var type: String = msg.get("type", "")
 	if type == "find_match":
+		# Nur gleiche Versionen zusammen spielen lassen (sonst rechnen Client und Server anders).
+		var version: int = int(msg.get("version", 0))
+		if version != NetVersion.VALUE:
+			_send(client.ws, {"type": "error", "reason": "version_client_old" if version < NetVersion.VALUE else "version_server_old"})
+			return
 		var mode: String = msg.get("mode", "1v1")
 		client["uid"] = msg.get("player_uid", "anon")
 		var queue: Array = queue_2v2 if mode == "2v2" else queue_1v1

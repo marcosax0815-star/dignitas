@@ -161,6 +161,15 @@ func _on_search_cancel_pressed() -> void:
 	_show_front_buttons()
 
 func _on_search_failed(reason: String) -> void:
+	if reason == "version_client_old":
+		# Im Browser ist noch eine alte Version geladen -> Seite neu laden holt die neue.
+		searching_label.text = "Neue Version - Seite wird neu geladen..."
+		if OS.has_feature("web"):
+			get_tree().create_timer(1.5).timeout.connect(func() -> void: JavaScriptBridge.eval("location.reload()"))
+		return
+	if reason == "version_server_old":
+		searching_label.text = "Server wird gerade aktualisiert.\nBitte in 1-2 Minuten nochmal versuchen."
+		return
 	searching_label.text = "Fehler bei der Suche (%s). Nochmal versuchen?" % reason
 
 ## Bei match_found: eigene WebSocket-Verbindung zum zugewiesenen dedizierten Match-Server

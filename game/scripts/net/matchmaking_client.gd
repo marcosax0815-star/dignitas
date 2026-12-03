@@ -26,7 +26,7 @@ func _process(_delta: float) -> void:
 		if not _handshake_done:
 			_handshake_done = true
 			_connecting = false
-			_send({"type": "find_match", "mode": _pending_mode, "player_uid": str(Time.get_ticks_usec())})
+			_send({"type": "find_match", "mode": _pending_mode, "player_uid": str(Time.get_ticks_usec()), "version": NetVersion.VALUE})
 		while _ws.get_available_packet_count() > 0:
 			var parsed: Variant = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
 			if parsed is Dictionary:
