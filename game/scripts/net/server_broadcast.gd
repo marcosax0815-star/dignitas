@@ -79,6 +79,8 @@ var _last_sent: int = -1
 var _frame: int = 0
 var _offsets: Array = []         ## weiche Korrektur pro Einheit + Ball (letzter Eintrag)
 var _replay_frames: Array = []
+var _goal_time: float = INF
+var _skip_votes: Dictionary = {}   ## Server: Slot -> true (will die Wiederholung ueberspringen)
 var _early_start: Array = []
 var _left_slot: int = -1         ## wer das Match verlassen hat (fuer die Ergebnis-Anzeige)
 var _server_alive_time: float = 0.0
@@ -192,6 +194,8 @@ func _on_slot_disconnected(slot: int) -> void:
 			_game_manager._net_event("player_gone", [slot])
 	elif _game_manager and _game_manager.has_method("forfeit"):
 		_game_manager.forfeit(slot, _team_of(slot) == 0)
+	# Laeuft gerade eine Wiederholung, reichen evtl. jetzt die Stimmen der Uebrigen.
+	_check_skip_votes()
 	if auth == null or auth.peer_of_slot.is_empty():
 		print("net: alle Spieler weg, Match-Server beendet sich")
 		get_tree().create_timer(1.0).timeout.connect(get_tree().quit)
@@ -271,6 +275,50 @@ func c_input(tick: int, inp: int) -> void:
 	else:
 		_sticky[slot] = inp & Sim.IN_DIR_MASK
 		_pending_ev[slot] |= inp & EVENT_BITS
+
+## Server: neue Wiederholung -> Stimmen zuruecksetzen.
+func reset_skip_votes() -> void:
+	_skip_votes.clear()
+
+## Client: "Ueberspringen" gedrueckt -> Stimme an den Server.
+func vote_skip() -> void:
+	if _is_client():
+		rpc_id(1, "c_skip_vote")
+
+## Client -> Server: dieser Spieler will die Wiederholung ueberspringen. Erst wenn ALLE noch
+## verbundenen Spieler gedrueckt haben, wird uebersprungen.
+@rpc("any_peer", "reliable", "call_remote")
+func c_skip_vote() -> void:
+	if not _is_server() or _runner == null or _runner._replay_controller == null:
+		return
+	if not _runner._replay_controller.is_showing():
+		return
+	var auth: Node = get_tree().get_first_node_in_group("net_auth")
+	if auth == null:
+		return
+	var slot: int = auth.slot_of_peer.get(multiplayer.get_remote_sender_id(), -1)
+	if slot < 0:
+		return
+	_skip_votes[slot] = true
+	_check_skip_votes()
+
+func _check_skip_votes() -> void:
+	var auth: Node = get_tree().get_first_node_in_group("net_auth")
+	if auth == null or _runner == null or _runner._replay_controller == null:
+		return
+	if not _runner._replay_controller.is_showing():
+		return
+	var total: int = auth.peer_of_slot.size()
+	var count: int = 0
+	for s in auth.peer_of_slot.keys():
+		if _skip_votes.has(s):
+			count += 1
+	if _game_manager:
+		_game_manager._net_event("skip_votes", [count, total])
+	if total > 0 and count >= total:
+		var hud: Node = _game_manager.hud if _game_manager else null
+		if hud:
+			hud.replay_skip_requested.emit()
 
 ## Client -> Server: Pruefsumme passte nicht, bitte kompletten Zustand.
 @rpc("any_peer", "reliable", "call_remote")
@@ -525,12 +573,16 @@ func net_event(event_name: String, args: Array) -> void:
 			explosion.position = args[0]
 			_runner.football.get_parent().add_child(explosion)
 			# Wiederholung spielt jeder Client aus seiner eigenen Aufzeichnung ab.
+			# Tor-Moment merken; die Frames werden erst beim Start der Wiederholung genommen
+			# (mit dem Nachlauf nach dem Tor).
 			var recorder: Node = get_node_or_null("../ReplayRecorder")
-			if recorder and _game_manager:
-				_replay_frames = recorder.get_recent_frames(_game_manager.replay_duration)
+			_goal_time = recorder.current_time() if recorder else INF
 		"replay_start":
+			var rec: Node = get_node_or_null("../ReplayRecorder")
+			if rec and _game_manager and _goal_time < INF:
+				_replay_frames = rec.get_frames_between(_goal_time - _game_manager.replay_duration, _goal_time + _game_manager.replay_after_goal)
 			if _game_manager and _replay_frames.size() >= 2:
-				_game_manager.play_replay(_replay_frames)
+				_game_manager.play_replay(_replay_frames, _goal_time)
 			elif hud:
 				hud.show_recording_badge()
 		"replay_end":
@@ -554,6 +606,9 @@ func net_event(event_name: String, args: Array) -> void:
 		"hide_banner":
 			if hud:
 				hud.hide_banner()
+		"skip_votes":
+			if hud and hud.has_method("set_skip_votes"):
+				hud.set_skip_votes(args[0], args[1])
 		"player_left":
 			_left_slot = args[0]
 		"player_gone":

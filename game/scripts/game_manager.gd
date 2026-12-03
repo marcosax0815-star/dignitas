@@ -7,7 +7,10 @@ extends Node
 @export var post_goal_pause: float = 2.5
 ## Wie lange am Ende der Wiederholung (= Tor-Moment) noch die Explosion gezeigt wird, bevor
 ## es weitergeht.
-@export var replay_end_hold: float = 1.7
+@export var replay_end_hold: float = 0.4
+## So viele Sekunden NACH dem Tor laeuft die Wiederholung noch weiter (Spieler bewegen sich
+## weiter wie nach dem Torschuss, statt abrupt stehen zu bleiben). Muss <= post_goal_pause sein.
+@export var replay_after_goal: float = 2.0
 ## Gesamtdauer eines Matches (4 Minuten). Bei Gleichstand nach Ablauf geht es in eine
 ## Sudden-Death-Verlaengerung (naechstes Tor entscheidet), sonst gewinnt, wer mehr Tore hat.
 @export var match_duration: float = 240.0
@@ -142,19 +145,21 @@ func on_goal_scored(scoring_player: String) -> void:
 	start_round_reset()
 
 func start_round_reset() -> void:
-	# Die Wiederholung soll exakt am Tor-Moment enden, nicht erst nach der Pause danach -
-	# deshalb wird der Ausschnitt SOFORT geschnappt, bevor noch weitergespielt wird.
-	var replay_frames: Array = []
-	if replay_recorder:
-		replay_frames = replay_recorder.get_recent_frames(replay_duration)
+	# Tor-Moment merken; nach der Pause wird der Ausschnitt von replay_duration vor bis
+	# replay_after_goal nach dem Tor genommen (die Spieler laufen in der Pause ja weiter).
+	var goal_time: float = replay_recorder.current_time() if replay_recorder else 0.0
 
 	if post_goal_pause > 0.0:
 		await get_tree().create_timer(post_goal_pause).timeout
 
+	var replay_frames: Array = []
+	if replay_recorder:
+		replay_frames = replay_recorder.get_frames_between(goal_time - replay_duration, goal_time + replay_after_goal)
+
 	if match_phase == "finished":
 		return
 	freeze_all(true)
-	await play_replay(replay_frames)
+	await play_replay(replay_frames, goal_time)
 	if match_phase == "finished":
 		return
 
@@ -183,7 +188,7 @@ func _finish_match(player_won: bool) -> void:
 ## Spielt den beim Tor geschnappten Ausschnitt ab (Ball + Einheiten sind ueber
 ## freeze_all(true) bereits eingefroren, die Wiedergabe setzt nur ihre Positionen direkt).
 ## Ueberspringbar per Button unten links im HUD.
-func play_replay(frames: Array) -> void:
+func play_replay(frames: Array, goal_time: float = INF) -> void:
 	if replay_recorder == null or replay_controller == null or football == null:
 		return
 	if frames.size() < 2:
@@ -200,6 +205,9 @@ func play_replay(frames: Array) -> void:
 	if hud and hud.has_method("hide_dash_indicator"):
 		hud.hide_dash_indicator()
 	_net_event("replay_start")
+	var net: Node = get_node_or_null("../ServerBroadcast")
+	if net and net.has_method("reset_skip_votes"):
+		net.reset_skip_votes()
 	_replay_skip_requested = false
 	var on_skip := func() -> void:
 		_replay_skip_requested = true
@@ -207,13 +215,16 @@ func play_replay(frames: Array) -> void:
 	if hud:
 		hud.replay_skip_requested.connect(on_skip, CONNECT_ONE_SHOT)
 
-	replay_controller.play(frames, units, football)
+	# Beim Tor-Moment der Wiedergabe: Explosion, Ball weg - die Spieler laufen danach weiter.
+	var on_goal := func() -> void: _spawn_replay_goal_effect()
+	replay_controller.goal_reached.connect(on_goal, CONNECT_ONE_SHOT)
+	replay_controller.play(frames, units, football, goal_time)
 	await replay_controller.finished
+	if replay_controller.goal_reached.is_connected(on_goal):
+		replay_controller.goal_reached.disconnect(on_goal)
 
-	# Die Wiedergabe endet genau am Tor-Moment - hier nochmal die Explosion zeigen und kurz
-	# halten, statt einfach direkt zum Reset zu springen. Ueberspringbar wie der Rest.
+	# Kurz stehen lassen, dann geht es weiter. Ueberspringbar wie der Rest.
 	if not _replay_skip_requested:
-		_spawn_replay_goal_effect()
 		var held: float = 0.0
 		while held < replay_end_hold and not _replay_skip_requested:
 			await get_tree().create_timer(0.1).timeout
@@ -232,9 +243,8 @@ func play_replay(frames: Array) -> void:
 	_net_event("replay_end")
 	replay_recorder.recording = true
 
-## Zeigt am Ende der Wiederholung nochmal den Partikelausbruch an der (aufgezeichneten,
-## bereits korrekten) Ball-Position, damit man das Tor selbst nochmal sieht statt nur die
-## Anlaufphase davor.
+## Zeigt in der Wiederholung beim Tor-Moment den Partikelausbruch an der aufgezeichneten
+## Ball-Position (nur lokal - jeder Client spielt seine eigene Wiederholung).
 func _spawn_replay_goal_effect() -> void:
 	if football == null:
 		return
@@ -242,7 +252,6 @@ func _spawn_replay_goal_effect() -> void:
 	explosion.position = football.global_position
 	football.get_parent().add_child(explosion)
 	football.visible = false
-	_net_event("goal_fx", [football.global_position])
 
 func run_countdown() -> void:
 	for i in [3, 2, 1]:

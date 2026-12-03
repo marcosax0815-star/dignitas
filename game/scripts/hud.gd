@@ -47,7 +47,7 @@ func _ready() -> void:
 	match_result_label.visible = false
 	replay_skip_button.visible = false
 	_style_skip_button()
-	replay_skip_button.pressed.connect(func() -> void: replay_skip_requested.emit())
+	replay_skip_button.pressed.connect(_on_replay_skip_pressed)
 
 	leave_menu_panel.visible = false
 	options_panel.visible = false
@@ -148,7 +148,32 @@ func set_charge(ratio: float) -> void:
 	charge_bar.value = ratio
 	charge_bar.visible = ratio > 0.0
 
+var _skip_voted: bool = false
+
+## Offline: sofort ueberspringen. Online: Stimme abgeben - uebersprungen wird erst, wenn alle
+## Spieler gedrueckt haben (server_broadcast.gd).
+func _on_replay_skip_pressed() -> void:
+	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT:
+		if _skip_voted:
+			return
+		_skip_voted = true
+		replay_skip_button.disabled = true
+		replay_skip_button.text = "WARTE..."
+		var net: Node = get_node_or_null("../ServerBroadcast")
+		if net and net.has_method("vote_skip"):
+			net.vote_skip()
+	else:
+		replay_skip_requested.emit()
+
+## Online: Stand der Stimmen anzeigen, z.B. "WARTE  1/2".
+func set_skip_votes(count: int, total: int) -> void:
+	var word: String = "WARTE" if _skip_voted else "ÜBERSPRINGEN"
+	replay_skip_button.text = "%s  %d/%d" % [word, count, total]
+
 func show_replay_skip() -> void:
+	_skip_voted = false
+	replay_skip_button.disabled = false
+	replay_skip_button.text = "ÜBERSPRINGEN"
 	replay_skip_button.visible = true
 
 func hide_replay_skip() -> void:

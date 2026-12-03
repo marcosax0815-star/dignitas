@@ -1,7 +1,7 @@
 extends Node
 
 ## Wie viele Sekunden Vergangenheit staendig im Ringpuffer gehalten werden.
-@export var buffer_duration: float = 7.0
+@export var buffer_duration: float = 9.0
 
 ## Waehrend recording=false wird nichts aufgezeichnet (z.B. waehrend ein Replay selbst laeuft -
 ## sonst wuerde der Recorder die Replay-Wiedergabe faelschlich als echtes Spielgeschehen
@@ -33,6 +33,18 @@ func _physics_process(delta: float) -> void:
 
 	while _frames.size() > 1 and _elapsed - _frames[0].time > buffer_duration:
 		_frames.pop_front()
+
+## Aktuelle Aufnahmezeit (Sekunden) - z.B. um den Tor-Moment zu merken.
+func current_time() -> float:
+	return _elapsed
+
+## Frames zwischen zwei Aufnahmezeiten (inklusive), chronologisch.
+func get_frames_between(from_time: float, to_time: float) -> Array:
+	var result: Array = []
+	for f in _frames:
+		if f.time >= from_time and f.time <= to_time:
+			result.append(f)
+	return result
 
 ## Liefert die aufgezeichneten Frames der letzten `duration` Sekunden, chronologisch.
 func get_recent_frames(duration: float) -> Array:

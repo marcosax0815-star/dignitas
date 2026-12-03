@@ -3,6 +3,8 @@ extends Node
 ## Spielt eine Liste von Recorder-Frames ab, indem Ball/Einheiten (die vorher per RigidBody2D
 ## freeze eingefroren sein muessen) direkt auf die aufgezeichneten Positionen gesetzt werden.
 signal finished
+## Wiedergabe hat den Tor-Moment erreicht (danach laufen die Spieler noch kurz weiter).
+signal goal_reached
 
 @export var playback_speed: float = 1.0
 
@@ -17,8 +19,12 @@ var _elapsed: float = 0.0
 var _start_time: float = 0.0
 var _idx: int = 0
 var _camera: Camera2D = null
+var _goal_time: float = INF
+var _goal_emitted: bool = false
 
-func play(frames: Array, units: Array, football: Node) -> void:
+func play(frames: Array, units: Array, football: Node, goal_time: float = INF) -> void:
+	_goal_time = goal_time
+	_goal_emitted = false
 	if frames.size() < 2:
 		finished.emit()
 		return
@@ -58,6 +64,9 @@ func _physics_process(delta: float) -> void:
 	while _idx < _frames.size() - 1 and _frames[_idx + 1].time <= target_time:
 		_idx += 1
 	_apply_frame(_frames[_idx])
+	if not _goal_emitted and _frames[_idx].time >= _goal_time:
+		_goal_emitted = true
+		goal_reached.emit()
 	if _idx >= _frames.size() - 1:
 		_playing = false
 		_holding = true
