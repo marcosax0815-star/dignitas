@@ -107,8 +107,8 @@ func _relayout() -> void:
 	if background.material is ShaderMaterial:
 		(background.material as ShaderMaterial).set_shader_parameter("resolution", visible_size)
 
-## Button unten rechts: oeffnet den Discord-Server in einem neuen Tab. Eigenes Sprechblasen-
-## Symbol (gezeichnet von discord_icon.gd), Aussehen sonst wie alle Buttons (Theme).
+## Button unten rechts: oeffnet den Discord-Server in einem neuen Tab. Mit dem Discord-Logo
+## (theme/discord_logo.png), Aussehen sonst wie alle Buttons (Theme).
 func _create_discord_button() -> void:
 	_discord_button = Button.new()
 	_discord_button.name = "DiscordButton"
@@ -117,10 +117,12 @@ func _create_discord_button() -> void:
 	_discord_button.add_theme_font_size_override("font_size", 20)
 	_discord_button.tooltip_text = "Zu unserem Discord"
 	_discord_button.pressed.connect(func() -> void: OS.shell_open(DISCORD_URL))
-	var icon := Control.new()
-	icon.set_script(preload("res://scripts/discord_icon.gd"))
-	icon.position = Vector2(34, 14)
-	icon.size = Vector2(34, 28)
+	var icon := TextureRect.new()
+	icon.texture = preload("res://theme/discord_logo.png")
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.position = Vector2(30, 12)
+	icon.size = Vector2(44, 32)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_discord_button.add_child(icon)
 	add_child(_discord_button)
