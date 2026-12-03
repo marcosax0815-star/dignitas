@@ -43,30 +43,39 @@ text = "Dignitas"
 
 [node name="PlayOfflineButton" type="Button" parent="."]
 layout_mode = 0
-offset_left = 630.0
-offset_top = 440.0
-offset_right = 970.0
-offset_bottom = 520.0
+offset_left = 610.0
+offset_top = 390.0
+offset_right = 990.0
+offset_bottom = 465.0
 theme_override_font_sizes/font_size = 26
 text = "Play Offline"
 
 [node name="MultiplayerButton" type="Button" parent="."]
 layout_mode = 0
-offset_left = 630.0
-offset_top = 545.0
-offset_right = 970.0
-offset_bottom = 625.0
+offset_left = 610.0
+offset_top = 485.0
+offset_right = 990.0
+offset_bottom = 560.0
 theme_override_font_sizes/font_size = 26
 text = "Multiplayer"
 
 [node name="OptionsButton" type="Button" parent="."]
 layout_mode = 0
-offset_left = 630.0
-offset_top = 650.0
-offset_right = 970.0
-offset_bottom = 730.0
+offset_left = 610.0
+offset_top = 675.0
+offset_right = 990.0
+offset_bottom = 750.0
 theme_override_font_sizes/font_size = 26
 text = "Options"
+
+[node name="FriendsButton" type="Button" parent="."]
+layout_mode = 0
+offset_left = 610.0
+offset_top = 580.0
+offset_right = 990.0
+offset_bottom = 655.0
+theme_override_font_sizes/font_size = 24
+text = "Play with Friends"
 
 [node name="MultiplayerModePanel" type="Control" parent="."]
 visible = false
@@ -75,69 +84,82 @@ offset_bottom = 900.0
 
 [node name="MpModeLabel" type="Label" parent="MultiplayerModePanel"]
 offset_left = 0.0
-offset_top = 290.0
+offset_top = 380.0
 offset_right = 1600.0
-offset_bottom = 340.0
+offset_bottom = 430.0
 theme_override_font_sizes/font_size = 28
 horizontal_alignment = 1
-text = "Quick Match"
+text = "Choose Mode"
 
 [node name="Mp1v1Button" type="Button" parent="MultiplayerModePanel"]
 offset_left = 550.0
-offset_top = 355.0
+offset_top = 450.0
 offset_right = 780.0
-offset_bottom = 420.0
+offset_bottom = 515.0
 theme_override_font_sizes/font_size = 23
 text = "1 vs 1"
 
 [node name="Mp2v2Button" type="Button" parent="MultiplayerModePanel"]
 offset_left = 820.0
-offset_top = 355.0
+offset_top = 450.0
 offset_right = 1050.0
-offset_bottom = 420.0
+offset_bottom = 515.0
 theme_override_font_sizes/font_size = 23
 text = "2 vs 2"
 
-[node name="RoomModeLabel" type="Label" parent="MultiplayerModePanel"]
-offset_left = 0.0
-offset_top = 470.0
+[node name="MpBackButton" type="Button" parent="MultiplayerModePanel"]
+offset_left = 700.0
+offset_top = 600.0
+offset_right = 900.0
+offset_bottom = 655.0
+theme_override_font_sizes/font_size = 18
+text = "Back"
+
+[node name="FriendsPanel" type="Control" parent="."]
+visible = false
 offset_right = 1600.0
-offset_bottom = 520.0
+offset_bottom = 900.0
+
+[node name="RoomModeLabel" type="Label" parent="FriendsPanel"]
+offset_left = 0.0
+offset_top = 360.0
+offset_right = 1600.0
+offset_bottom = 410.0
 theme_override_font_sizes/font_size = 28
 horizontal_alignment = 1
 text = "Play with Friends"
 
-[node name="RoomHintLabel" type="Label" parent="MultiplayerModePanel"]
+[node name="RoomHintLabel" type="Label" parent="FriendsPanel"]
 offset_left = 0.0
-offset_top = 515.0
+offset_top = 408.0
 offset_right = 1600.0
-offset_bottom = 545.0
+offset_bottom = 438.0
 theme_override_font_sizes/font_size = 16
 theme_override_colors/font_color = Color(1, 1, 1, 0.6)
 horizontal_alignment = 1
 text = "Create a room and send the link to your friends"
 
-[node name="Room1v1Button" type="Button" parent="MultiplayerModePanel"]
+[node name="Room1v1Button" type="Button" parent="FriendsPanel"]
 offset_left = 550.0
-offset_top = 560.0
+offset_top = 460.0
 offset_right = 780.0
-offset_bottom = 625.0
-theme_override_font_sizes/font_size = 21
-text = "1v1 Room"
+offset_bottom = 525.0
+theme_override_font_sizes/font_size = 23
+text = "1 vs 1"
 
-[node name="Room2v2Button" type="Button" parent="MultiplayerModePanel"]
+[node name="Room2v2Button" type="Button" parent="FriendsPanel"]
 offset_left = 820.0
-offset_top = 560.0
+offset_top = 460.0
 offset_right = 1050.0
-offset_bottom = 625.0
-theme_override_font_sizes/font_size = 21
-text = "2v2 Room"
+offset_bottom = 525.0
+theme_override_font_sizes/font_size = 23
+text = "2 vs 2"
 
-[node name="MpBackButton" type="Button" parent="MultiplayerModePanel"]
+[node name="FriendsBackButton" type="Button" parent="FriendsPanel"]
 offset_left = 700.0
-offset_top = 690.0
+offset_top = 600.0
 offset_right = 900.0
-offset_bottom = 745.0
+offset_bottom = 655.0
 theme_override_font_sizes/font_size = 18
 text = "Back"
 

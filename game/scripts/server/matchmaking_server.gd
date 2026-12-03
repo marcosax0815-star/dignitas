@@ -136,7 +136,7 @@ func _write_stats() -> void:
 
 ## Nach so vielen Sekunden Suche: 2v2 mit mindestens 2 Wartenden -> zusammen gegen KI(s),
 ## sonst bekommt der Spieler "no_match" und spielt offline gegen die KI.
-const AI_FILL_SECONDS: float = 30.0
+const AI_FILL_SECONDS: float = 10.0
 
 func _check_wait_timeouts() -> void:
 	var now: float = Time.get_ticks_msec() / 1000.0

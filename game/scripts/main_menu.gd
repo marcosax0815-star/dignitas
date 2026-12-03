@@ -10,6 +10,9 @@ var _layout_offset := Vector2.ZERO
 @onready var play_offline_button: Button = $PlayOfflineButton
 @onready var multiplayer_button: Button = $MultiplayerButton
 @onready var options_button: Button = $OptionsButton
+@onready var friends_button: Button = $FriendsButton
+@onready var friends_panel: Control = $FriendsPanel
+@onready var friends_back_button: Button = $FriendsPanel/FriendsBackButton
 @onready var mode_panel: Control = $ModePanel
 @onready var mode_1v1_button: Button = $ModePanel/Mode1v1Button
 @onready var mode_2v2_button: Button = $ModePanel/Mode2v2Button
@@ -25,8 +28,8 @@ var _layout_offset := Vector2.ZERO
 @onready var mp_1v1_button: Button = $MultiplayerModePanel/Mp1v1Button
 @onready var mp_2v2_button: Button = $MultiplayerModePanel/Mp2v2Button
 @onready var mp_back_button: Button = $MultiplayerModePanel/MpBackButton
-@onready var room_1v1_button: Button = $MultiplayerModePanel/Room1v1Button
-@onready var room_2v2_button: Button = $MultiplayerModePanel/Room2v2Button
+@onready var room_1v1_button: Button = $FriendsPanel/Room1v1Button
+@onready var room_2v2_button: Button = $FriendsPanel/Room2v2Button
 
 @onready var searching_panel: Panel = $SearchingPanel
 @onready var searching_label: Label = $SearchingPanel/SearchingLabel
@@ -49,7 +52,7 @@ const DISCORD_URL: String = "https://discord.gg/dmxEjAyRwW"
 var _discord_button: TextureButton = null
 
 ## Wird so lange kein Gegner gefunden, geht es automatisch gegen die KI los (gleicher Modus).
-const AI_FALLBACK_SECONDS: float = 30.0
+const AI_FALLBACK_SECONDS: float = 10.0
 ## Restzeit bis zum KI-Match (Anzeige) und ob gerade gesucht wird.
 var _ai_fallback_left: float = -1.0
 var _search_active: bool = false
@@ -65,6 +68,7 @@ func _ready() -> void:
 	options_panel.visible = false
 	controls_panel.visible = false
 	mp_mode_panel.visible = false
+	friends_panel.visible = false
 	searching_panel.visible = false
 
 	play_offline_button.pressed.connect(_on_play_offline_pressed)
@@ -81,6 +85,8 @@ func _ready() -> void:
 	mp_1v1_button.pressed.connect(_on_mp_mode_selected.bind("1v1"))
 	mp_2v2_button.pressed.connect(_on_mp_mode_selected.bind("2v2"))
 	mp_back_button.pressed.connect(_on_mp_back_pressed)
+	friends_button.pressed.connect(_on_friends_pressed)
+	friends_back_button.pressed.connect(_on_friends_back_pressed)
 	room_1v1_button.pressed.connect(_on_create_room_pressed.bind("1v1"))
 	room_2v2_button.pressed.connect(_on_create_room_pressed.bind("2v2"))
 	copy_link_button.pressed.connect(_on_copy_link_pressed)
@@ -103,6 +109,7 @@ func _ready() -> void:
 	if not NetConfig.ONLINE_ENABLED:
 		multiplayer_button.disabled = true
 		multiplayer_button.text = "Multiplayer (bald)"
+		friends_button.disabled = true
 		return
 
 	# Ueber einen Einladungslink geoeffnet (?room=CODE) -> direkt dem Raum beitreten
@@ -161,12 +168,14 @@ func _hide_front_buttons() -> void:
 	title_label.visible = false
 	play_offline_button.visible = false
 	multiplayer_button.visible = false
+	friends_button.visible = false
 	options_button.visible = false
 
 func _show_front_buttons() -> void:
 	title_label.visible = true
 	play_offline_button.visible = true
 	multiplayer_button.visible = true
+	friends_button.visible = true
 	options_button.visible = true
 
 func _on_play_offline_pressed() -> void:
@@ -227,7 +236,7 @@ func _process(delta: float) -> void:
 	if not _search_active or not searching_panel.visible:
 		return
 	_ai_fallback_left -= delta
-	# Der Server entscheidet nach 30 s (2v2: wer sonst noch sucht, spielt mit; sonst KI).
+	# Der Server entscheidet nach 10 s (2v2: wer sonst noch sucht, spielt mit; sonst KI).
 	# Nur falls er nicht antwortet, geht es nach 5 s Extra-Wartezeit selbst offline los.
 	if _ai_fallback_left <= -5.0:
 		_start_ai_fallback()
@@ -271,10 +280,18 @@ func _on_search_cancel_pressed() -> void:
 
 # --- Private Raeume (Einladungslink) ---------------------------------------------------------
 
+func _on_friends_pressed() -> void:
+	_hide_front_buttons()
+	friends_panel.visible = true
+
+func _on_friends_back_pressed() -> void:
+	friends_panel.visible = false
+	_show_front_buttons()
+
 func _on_create_room_pressed(mode: String) -> void:
 	Analytics.event("Raum erstellt", {"modus": mode})
 	MatchConfig.mode = mode
-	mp_mode_panel.visible = false
+	friends_panel.visible = false
 	_hide_front_buttons()
 	_set_room_ui(true)
 	room_code_label.text = "ROOM"
@@ -286,6 +303,7 @@ func _join_room(code: String) -> void:
 	Analytics.event("Raum beigetreten", {})
 	_hide_front_buttons()
 	mp_mode_panel.visible = false
+	friends_panel.visible = false
 	_set_room_ui(true)
 	room_code_label.text = "ROOM  " + code
 	searching_label.text = "Joining room..."
