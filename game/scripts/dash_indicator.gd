@@ -24,11 +24,19 @@ const FONT: FontFile = preload("res://fonts/Orbitron.ttf")
 
 var player: Node = null
 
-func _ready() -> void:
-	player = get_tree().get_first_node_in_group("units")
-
 func _process(_delta: float) -> void:
+	# Online wird die eigene Figur erst nach dem Laden erzeugt - deshalb laufend nachsehen, welche
+	# Einheit der eigene Spieler ist (vom Rechner gesteuert und Teil der Simulation).
+	if player == null or not is_instance_valid(player) or not _is_own(player):
+		player = null
+		for u in get_tree().get_nodes_in_group("units"):
+			if _is_own(u):
+				player = u
+				break
 	queue_redraw()
+
+func _is_own(u: Node) -> bool:
+	return "dash_cooldown_timer" in u and u.get("is_local_human") == true and u.get("sim_index") != -1
 
 func _draw() -> void:
 	var viewport_size := get_viewport_rect().size

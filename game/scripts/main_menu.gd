@@ -76,7 +76,15 @@ func _relayout() -> void:
 	var new_offset: Vector2 = ((visible_size - DESIGN_SIZE) / 2.0).max(Vector2.ZERO).round()
 	var delta: Vector2 = new_offset - _layout_offset
 	for child in get_children():
-		if child is Control and child != background:
+		if child is Panel:
+			# Vollbild-Ebenen (Suche, Optionen, Steuerung) mit grauem Hintergrund: Flaeche
+			# deckt das ganze Fenster ab, nur der Inhalt wird mittig gesetzt.
+			child.position = Vector2.ZERO
+			child.size = visible_size
+			for inner in child.get_children():
+				if inner is Control:
+					inner.position += delta
+		elif child is Control and child != background:
 			child.position += delta
 	_layout_offset = new_offset
 	background.position = Vector2.ZERO
