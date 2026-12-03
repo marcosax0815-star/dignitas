@@ -71,7 +71,8 @@ const DASH_COOLDOWN_TICKS: int = 180 ## 1.5 s
 const TRAP_TICKS: int = 18           ## 0.15 s
 const SHOOT_BUFFER_TICKS: int = 10   ## 0.08 s
 const TRAP_RETENTION: int = 100000   ## 0.1
-const CONTACT_PULL_PER_TICK: int = (350 * P) / TICK_RATE
+## Wie stark der Ball beim Beruehren in Laufrichtung mitgezogen wird ("Kleben"). War 350.
+const CONTACT_PULL_PER_TICK: int = (260 * P) / TICK_RATE
 const DRIBBLE_MULT: int = 900000     ## 0.9
 const TOUCH_TOLERANCE: int = 1 * P   ## Kontakt gilt auch bei minimalem Abstand nach Abprall
 
