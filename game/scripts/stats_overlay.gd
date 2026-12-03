@@ -53,6 +53,10 @@ func refresh() -> void:
 		if u == human:
 			label = "Spieler 1" if online else "Spieler"
 			ping = "0 ms"
+		elif online and u.has_method("compute_sim_input"):
+			ping = "-"
+			var ai_mate: bool = human != null and is_equal_approx(u.own_goal_x, human.own_goal_x)
+			label = "KI (Team)" if ai_mate else "KI"
 		elif online:
 			ping = "-"
 			other_number += 1

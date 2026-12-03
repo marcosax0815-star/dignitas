@@ -29,6 +29,10 @@ func _ready() -> void:
 	MatchConfig.mode = mode
 	MatchConfig.session_kind = MatchConfig.SessionKind.DEDICATED_SERVER
 	MatchConfig.dedicated_slot_tokens = tokens
+	MatchConfig.online_ai_slots = []
+	if args.has("ai-slots"):
+		for part in String(args["ai-slots"]).split(",", false):
+			MatchConfig.online_ai_slots.append(int(part))
 	MatchConfig.dedicated_match_id = args.get("match-id", "")
 	MatchConfig.matchmaking_host = args.get("matchmaking-host", "127.0.0.1")
 	MatchConfig.matchmaking_port = int(args.get("matchmaking-port", "7777"))

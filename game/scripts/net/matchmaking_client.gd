@@ -9,6 +9,8 @@ signal search_status(text: String)
 signal match_found(host: String, port: int, slot: int, team: String, token: String)
 signal search_failed(reason: String)
 signal search_cancelled
+## Server hat niemanden gefunden (nach der Wartezeit) -> offline gegen die KI.
+signal no_match
 
 var _ws: WebSocketPeer = WebSocketPeer.new()
 var _connecting: bool = false
@@ -65,7 +67,13 @@ func _handle_message(msg: Dictionary) -> void:
 		search_status.emit("Suche Gegner...")
 	elif type == "match_found":
 		_searching = false
+		MatchConfig.online_ai_slots = []
+		for s in msg.get("ai_slots", []):
+			MatchConfig.online_ai_slots.append(int(s))
 		match_found.emit(msg.get("server_host", ""), int(msg.get("server_port", 0)), int(msg.get("slot", 0)), msg.get("team", ""), msg.get("token", ""))
+	elif type == "no_match":
+		_searching = false
+		no_match.emit()
 	elif type == "search_cancelled":
 		_searching = false
 		search_cancelled.emit()

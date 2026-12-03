@@ -69,7 +69,37 @@ func _poll() -> void:
 	_poll_ws_clients()
 	_try_pair("1v1", queue_1v1, 2)
 	_try_pair("2v2", queue_2v2, 4)
+	_check_wait_timeouts()
 	_poll_spawned_matches()
+
+## Nach so vielen Sekunden Suche: 2v2 mit mindestens 2 Wartenden -> zusammen gegen KI(s),
+## sonst bekommt der Spieler "no_match" und spielt offline gegen die KI.
+const AI_FILL_SECONDS: float = 30.0
+
+func _check_wait_timeouts() -> void:
+	var now: float = Time.get_ticks_msec() / 1000.0
+	for queue in [queue_1v1, queue_2v2]:
+		var expired: bool = false
+		for c in queue:
+			if now - float(c.get("queued_at", now)) >= AI_FILL_SECONDS:
+				expired = true
+				break
+		if not expired:
+			continue
+		if queue == queue_2v2 and queue.size() >= 2:
+			# Alle Wartenden (2 oder 3) spielen zusammen, Rest fuellt die KI auf.
+			var humans: Array = []
+			while not queue.is_empty() and humans.size() < 4:
+				humans.append(queue.pop_front())
+			print("matchmaking_server: 2v2 mit ", humans.size(), " Spielern + KI")
+			_spawn_match("2v2", humans)
+		else:
+			for i in range(queue.size() - 1, -1, -1):
+				var c: Dictionary = queue[i]
+				if now - float(c.get("queued_at", now)) >= AI_FILL_SECONDS:
+					queue.remove_at(i)
+					_send(c.ws, {"type": "no_match"})
+					c["done"] = true
 
 ## match_alive-Rueckkanal: unveraendertes rohes TCP/NetMessage-Framing.
 func _poll_internal_server() -> void:
@@ -144,6 +174,7 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 		client["uid"] = msg.get("player_uid", "anon")
 		var queue: Array = queue_2v2 if mode == "2v2" else queue_1v1
 		if not queue.has(client):
+			client["queued_at"] = Time.get_ticks_msec() / 1000.0
 			queue.append(client)
 		_send(client.ws, {"type": "searching"})
 	elif type == "cancel_search":
@@ -182,13 +213,21 @@ func _spawn_match(mode: String, clients: Array) -> void:
 	# Team-Reihenfolge folgt match_setup.gd's bestehendem Slot-Layout: Slot 0/1 = linkes Team,
 	# Slot 2/3 = rechtes Team (bei 1v1 nur Slot 0/1, je ein Team).
 	var teams: Array = ["left", "left", "right", "right"] if mode == "2v2" else ["left", "right"]
+	# Weniger Menschen als Plaetze: die restlichen Slots spielt die KI (Menschen zuerst ins
+	# linke Team, damit 2 Spieler zusammen gegen 2 KIs spielen).
+	var ai_slots: Array = []
+	for s in range(clients.size(), teams.size()):
+		ai_slots.append(s)
 
 	var args := PackedStringArray([
 		"--headless", "--path", _project_path,
 		"res://scenes/server/DedicatedMatchServer.tscn",
 		"--", "--server-port=%d" % port, "--mode=%s" % mode, "--match-id=%s" % match_id,
 	])
+	if not ai_slots.is_empty():
+		args.append("--ai-slots=%s" % ",".join(ai_slots.map(func(x): return str(x))))
 	for i in range(clients.size()):
+		clients[i]["ai_slots"] = ai_slots
 		var token: String = Crypto.new().generate_random_bytes(16).hex_encode()
 		clients[i]["token"] = token
 		clients[i]["slot"] = i
@@ -219,6 +258,7 @@ func _send_match_found(m: Dictionary) -> void:
 			"slot": c.slot,
 			"team": c.team,
 			"token": c.token,
+			"ai_slots": c.get("ai_slots", []),
 		})
 		# Nicht sofort erase()/close(): send_text() puffert nur, das eigentliche Rausschreiben
 		# passiert erst beim naechsten poll() in _poll_ws_clients() - der Client bleibt bewusst

@@ -28,6 +28,8 @@ var online_server_host: String = ""
 var online_server_port: int = 0
 var online_slot: int = 0
 var online_token: String = ""
+## Online: Slots, die von einer KI gespielt werden (z.B. 2v2 mit nur 2 Menschen -> [2, 3]).
+var online_ai_slots: Array = []
 
 ## Nur bei DEDICATED_SERVER gesetzt (von dedicated_server_bootstrap.gd aus den CLI-Argumenten):
 ## Slot-Index -> erwartetes Einmal-Token, das ein frisch verbundener Peer beim Authentifizieren

@@ -188,6 +188,9 @@ func _on_slot_disconnected(slot: int) -> void:
 	for s in range(_slots):
 		if s != slot and _team_of(s) == _team_of(slot) and auth and auth.peer_of_slot.has(s):
 			team_left = true
+	# Ist noch irgendein Mensch da? (KI-Plaetze zaehlen nicht.)
+	if auth and auth.peer_of_slot.is_empty():
+		team_left = false
 	if team_left and _slots > 0:
 		_sticky[slot] = 0
 		_pending_ev[slot] = 0
@@ -220,7 +223,7 @@ func _server_physics() -> void:
 	_server_housekeeping(1.0 / Sim.TICK_RATE)
 	if not _started:
 		var auth: Node = get_tree().get_first_node_in_group("net_auth")
-		if auth == null or auth.peer_of_slot.size() + _gone_slots.size() < _slots:
+		if auth == null or auth.peer_of_slot.size() + _gone_slots.size() + MatchConfig.online_ai_slots.size() < _slots:
 			return
 		_started = true
 		rpc("s_start", _server_tick, _runner.sim.state)
@@ -230,7 +233,13 @@ func _server_physics() -> void:
 	var t: int = _server_tick
 	var vec := PackedInt64Array()
 	vec.resize(_slots + 1)
+	var units_frozen: bool = sim.state[Sim.G_UNITS_FROZEN] != 0
 	for s in range(_slots):
+		if s in MatchConfig.online_ai_slots:
+			# KI-Platz: Entscheidung der KI (nur hier auf dem Server).
+			var ai: Node = _runner.units[s]
+			vec[s] = ai.compute_sim_input(1.0 / Sim.TICK_RATE, units_frozen) if ai.has_method("compute_sim_input") else 0
+			continue
 		var fut: Dictionary = _future[s]
 		if fut.has(t):
 			var f: int = fut[t]

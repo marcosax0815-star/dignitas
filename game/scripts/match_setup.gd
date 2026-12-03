@@ -143,6 +143,14 @@ func _setup_online(s: float) -> void:
 		elif team == my_team:
 			tint = teammate_color
 		var is_local: bool = not is_server and slot == local_slot
+		if slot in MatchConfig.online_ai_slots:
+			# Diesen Platz spielt die KI (Entscheidungen nur auf dem Server, die Clients bekommen
+			# ihre Eingaben wie die jedes anderen Spielers).
+			var ai: Node = _spawn_ai(pos, own_x, target_x)
+			ai.name = "AI_%d" % slot
+			ai.unit_id = slot
+			ai.color = tint
+			continue
 		_spawn_online_player(pos, own_x, target_x, slot, tint, is_server, is_local)
 	_start_online_sim.call_deferred(s, slot_count, local_slot)
 
