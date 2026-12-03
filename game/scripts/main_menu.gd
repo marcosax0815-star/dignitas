@@ -150,6 +150,7 @@ func _on_back_pressed() -> void:
 	_show_front_buttons()
 
 func _on_mode_selected(mode: String) -> void:
+	Analytics.event("Spiel gegen KI", {"modus": mode})
 	MatchConfig.mode = mode
 	# Verhindert, dass ein Online-State von einer frueheren Session (Prozess laeuft ueber
 	# Szenenwechsel hinweg weiter) in ein neues Offline-Match durchsickert.
@@ -183,6 +184,7 @@ func _on_mp_back_pressed() -> void:
 	_show_front_buttons()
 
 func _on_mp_mode_selected(mode: String) -> void:
+	Analytics.event("Multiplayer-Suche", {"modus": mode})
 	MatchConfig.mode = mode
 	mp_mode_panel.visible = false
 	searching_label.text = "Verbinde..."
@@ -256,6 +258,7 @@ func _on_search_failed(reason: String) -> void:
 ## Szenenwechsel passiert erst NACH erfolgreicher Verbindung, nicht schon beim Klick - so ist
 ## net_auth.gd's authenticate-RPC in Main.tscn garantiert sofort nutzbar.
 func _on_match_found(host: String, port: int, slot: int, _team: String, token: String) -> void:
+	Analytics.event("Online-Match", {"modus": MatchConfig.mode, "ki_plaetze": MatchConfig.online_ai_slots.size()})
 	# Gegner gefunden -> kein KI-Match mehr.
 	_search_active = false
 	_update_ai_fallback_label()

@@ -37,6 +37,14 @@ var _port_pool := PortPool.new()
 ## Gespawnte, noch laufende Matches: {match_id, pid, port, mode, spawn_time, confirmed}.
 var _spawned_matches: Array = []
 
+## Live-Zahlen fuer https://.../live (wird alle 2 s als JSON geschrieben, leer = aus).
+var stats_file: String = ""
+var _stats_timer: float = 0.0
+var _stats_day: String = ""
+var _today_matches: int = 0
+var _today_players: int = 0
+var _today_ai_matches: int = 0
+
 var _godot_executable: String = OS.get_executable_path()
 var _project_path: String = ProjectSettings.globalize_path("res://")
 
@@ -63,6 +71,8 @@ func _apply_cli_overrides() -> void:
 			ws_listen_port = int(arg.substr(10))
 		elif arg.begins_with("--public-host="):
 			public_host = arg.substr(14)
+		elif arg.begins_with("--stats-file="):
+			stats_file = arg.substr(13)
 
 func _poll() -> void:
 	_poll_internal_server()
@@ -71,6 +81,47 @@ func _poll() -> void:
 	_try_pair("2v2", queue_2v2, 4)
 	_check_wait_timeouts()
 	_poll_spawned_matches()
+	_stats_timer += poll_interval
+	if _stats_timer >= 2.0:
+		_stats_timer = 0.0
+		_write_stats()
+
+func _today() -> String:
+	var d: Dictionary = Time.get_datetime_dict_from_system(true)
+	return "%04d-%02d-%02d" % [d.year, d.month, d.day]
+
+## Live-Zahlen: wer gerade sucht und wer gerade in Online-Matches spielt (nur echte Menschen, die
+## im Spiel auf Multiplayer gedrueckt haben - Bots/Crawler kommen nie bis hierher).
+func _write_stats() -> void:
+	if stats_file.is_empty():
+		return
+	var in_matches: int = 0
+	var ai_in_matches: int = 0
+	var running: int = 0
+	for m in _spawned_matches:
+		if not m.confirmed:
+			continue
+		running += 1
+		in_matches += m.clients.size()
+		ai_in_matches += m.get("ai_count", 0)
+	var data := {
+		"updated": Time.get_unix_time_from_system(),
+		"searching_1v1": queue_1v1.size(),
+		"searching_2v2": queue_2v2.size(),
+		"matches_running": running,
+		"players_in_matches": in_matches,
+		"ai_in_matches": ai_in_matches,
+		"today": _stats_day,
+		"today_matches": _today_matches,
+		"today_players": _today_players,
+		"today_ai_matches": _today_ai_matches,
+	}
+	var f := FileAccess.open(stats_file + ".tmp", FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(data))
+	f.close()
+	DirAccess.rename_absolute(stats_file + ".tmp", stats_file)
 
 ## Nach so vielen Sekunden Suche: 2v2 mit mindestens 2 Wartenden -> zusammen gegen KI(s),
 ## sonst bekommt der Spieler "no_match" und spielt offline gegen die KI.
@@ -237,7 +288,17 @@ func _spawn_match(mode: String, clients: Array) -> void:
 	var pid: int = OS.create_process(_godot_executable, args, false)
 	print("matchmaking_server: Match ", match_id, " gespawnt, pid=", pid, " port=", port)
 
+	if _stats_day != _today():
+		_stats_day = _today()
+		_today_matches = 0
+		_today_players = 0
+		_today_ai_matches = 0
+	_today_matches += 1
+	_today_players += clients.size()
+	if not ai_slots.is_empty():
+		_today_ai_matches += 1
 	_spawned_matches.append({
+		"ai_count": ai_slots.size(),
 		"match_id": match_id, "pid": pid, "port": port, "mode": mode,
 		"spawn_time": Time.get_ticks_msec() / 1000.0, "confirmed": false,
 		"clients": clients,

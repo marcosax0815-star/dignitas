@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dignitas Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#13111c; --dot:#292834; --card:rgba(10,12,20,.88); --line:rgba(255,255,255,.85); --muted:rgba(255,255,255,.6); }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:#fff; font-family:Inter,system-ui,sans-serif;
+    background-image:radial-gradient(var(--dot) 1.3px, transparent 1.4px); background-size:24px 24px;
+    display:flex; flex-direction:column; align-items:center; padding:40px 16px; }
+  h1 { font-family:Orbitron,sans-serif; font-weight:700; letter-spacing:.04em; margin:0 0 6px; font-size:clamp(28px,6vw,44px); }
+  .sub { color:var(--muted); margin:0 0 32px; font-size:14px; text-align:center; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:18px; width:100%; max-width:900px; padding:0 16px; }
+  .card { background:var(--card); border:2px solid var(--line); padding:20px 26px; transform:skewX(-12deg); }
+  .card > * { transform:skewX(12deg); }
+  .label { font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+  .num { font-family:Orbitron,sans-serif; font-size:44px; font-weight:700; margin-top:6px; }
+  .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+  h2 { font-family:Orbitron,sans-serif; font-size:18px; font-weight:500; margin:40px 0 16px; letter-spacing:.05em; }
+  .live { display:inline-block; width:10px; height:10px; border-radius:50%; background:#ff3b3b; margin-right:8px; animation:p 1.6s infinite; }
+  @keyframes p { 50% { opacity:.3; } }
+  .foot { color:var(--muted); font-size:12px; margin-top:36px; max-width:640px; text-align:center; line-height:1.6; }
+  a { color:#fff; }
+</style>
+</head>
+<body>
+  <h1>Dignitas Live</h1>
+  <p class="sub"><span class="live"></span><span id="status">Lade…</span></p>
+
+  <div class="grid">
+    <div class="card"><div class="label">Spielen gerade online</div><div class="num" id="playing">–</div><div class="hint">echte Spieler in Matches</div></div>
+    <div class="card"><div class="label">Suchen gerade</div><div class="num" id="searching">–</div><div class="hint" id="searching_detail">&nbsp;</div></div>
+    <div class="card"><div class="label">Laufende Matches</div><div class="num" id="matches">–</div><div class="hint" id="ai_detail">&nbsp;</div></div>
+  </div>
+
+  <h2>Heute</h2>
+  <div class="grid">
+    <div class="card"><div class="label">Online-Matches</div><div class="num" id="t_matches">–</div><div class="hint" id="t_ai">&nbsp;</div></div>
+    <div class="card"><div class="label">Spieler in Matches</div><div class="num" id="t_players">–</div><div class="hint">Spieler-Plätze, keine KIs</div></div>
+  </div>
+
+  <p class="foot">Gezählt werden nur echte Menschen, die im Spiel auf Multiplayer gedrückt haben – Bots und Crawler kommen nie so weit.
+  Offline-Spiele gegen die KI siehst du in Umami unter „Events“. Nach einem Server-Update fangen die Tageszahlen wieder bei 0 an.</p>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  async function load() {
+    try {
+      const r = await fetch('live.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      const age = Math.max(0, Math.round(Date.now() / 1000 - d.updated));
+      $('playing').textContent = d.players_in_matches;
+      $('searching').textContent = d.searching_1v1 + d.searching_2v2;
+      $('searching_detail').textContent = `1v1: ${d.searching_1v1} · 2v2: ${d.searching_2v2}`;
+      $('matches').textContent = d.matches_running;
+      $('ai_detail').textContent = d.ai_in_matches ? `${d.ai_in_matches} KI-Plätze aufgefüllt` : 'ohne KIs';
+      $('t_matches').textContent = d.today_matches;
+      $('t_ai').textContent = d.today_ai_matches ? `davon ${d.today_ai_matches} mit KI aufgefüllt` : ' ';
+      $('t_players').textContent = d.today_players;
+      $('status').textContent = age < 10 ? 'Live – aktualisiert sich automatisch' : `Letzte Daten vor ${age} s`;
+    } catch (e) {
+      $('status').textContent = 'Noch keine Daten (Server startet gerade?)';
+    }
+  }
+  load();
+  setInterval(load, 3000);
+</script>
+</body>
+</html>

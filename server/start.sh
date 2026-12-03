@@ -7,4 +7,4 @@ sed "s/__PORT__/${PORT}/" /etc/nginx/dignitas.conf.template > /etc/nginx/nginx.c
 nginx
 echo "Dignitas-Server: Port ${PORT}, oeffentliche Adresse ${HOST}"
 exec /opt/godot/godot --headless --path /app res://scenes/server/MatchmakingServer.tscn -- \
-  --port=7777 --ws-port=7778 --public-host="${HOST}"
+  --port=7777 --ws-port=7778 --public-host="${HOST}" --stats-file=/srv/site/live.json
