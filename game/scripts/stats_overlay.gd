@@ -37,9 +37,11 @@ func refresh() -> void:
 
 	var human: Node = null
 	for u in get_tree().get_nodes_in_group("units"):
-		if u.get_script() and u.get_script().resource_path.ends_with("player.gd"):
+		if u.get_script() and u.get_script().resource_path.ends_with("player.gd") and u.get("is_local_human") == true:
 			human = u
 			break
+	var online: bool = MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT
+	var other_number: int = 1
 
 	_add_row("SPIELER", "TORE", "VORLAGEN", "PARADEN", "PING", true)
 
@@ -49,8 +51,13 @@ func refresh() -> void:
 		var label: String
 		var ping: String
 		if u == human:
-			label = "Spieler"
+			label = "Spieler 1" if online else "Spieler"
 			ping = "0 ms"
+		elif online:
+			ping = "-"
+			other_number += 1
+			var mate: bool = human != null and is_equal_approx(u.own_goal_x, human.own_goal_x)
+			label = "Spieler %d%s" % [other_number, " (Team)" if mate else ""]
 		else:
 			ping = "-"
 			if human != null and is_equal_approx(u.own_goal_x, human.own_goal_x):

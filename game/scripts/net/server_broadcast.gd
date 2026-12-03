@@ -120,6 +120,11 @@ func on_sim_ready(slot_count: int, own_slot: int) -> void:
 	_offsets = []
 	for i in range(_slots + 1):
 		_offsets.append(Vector2.ZERO)
+	if _is_client() and _game_manager and _game_manager.hud and _game_manager.hud.has_method("set_side_names"):
+		var word: String = "TEAM" if MatchConfig.mode == "2v2" else "SPIELER"
+		# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes kaum sichtbar.
+		_game_manager.hud.set_side_names(word + "  1", word + "  2")
+		_game_manager.hud.set_score(0, 0)
 	if _is_server():
 		# Server: Hauptschleife begrenzen (sonst 100 % CPU), aber oft genug fuers Netz.
 		Engine.max_fps = 240
@@ -447,7 +452,11 @@ func s_status(score_player: int, score_ai: int, time_remaining: float, phase: St
 	_game_manager.match_phase = phase
 	var hud: Node = _game_manager.hud
 	if hud:
-		hud.set_score(score_player, score_ai)
+		# Eigenes Team steht immer links als "Spieler 1" (bzw. "Team 1").
+		if _i_am_left():
+			hud.set_score(score_player, score_ai)
+		else:
+			hud.set_score(score_ai, score_player)
 		if phase == "overtime":
 			hud.set_match_overtime_elapsed(overtime_elapsed)
 		else:
@@ -494,9 +503,11 @@ func net_event(event_name: String, args: Array) -> void:
 				hud.hide_banner()
 		"result":
 			var left_won: bool = args[0]
-			var i_am_left: bool = MatchConfig.online_slot < (2 if MatchConfig.mode == "2v2" else 1)
 			if hud:
-				hud.show_match_result(left_won == i_am_left)
+				hud.show_match_result(left_won == _i_am_left())
+
+func _i_am_left() -> bool:
+	return MatchConfig.online_slot < (2 if MatchConfig.mode == "2v2" else 1)
 
 ## =============================== Ping ========================================================
 

@@ -101,6 +101,12 @@ func _hide_all_menu_panels() -> void:
 func set_score(player_score: int, ai_score: int) -> void:
 	scoreboard.set_score(player_score, ai_score)
 
+## Online: Beschriftung der beiden Seiten (z.B. "SPIELER 1" / "SPIELER 2").
+func set_side_names(left_name: String, right_name: String) -> void:
+	scoreboard.left_label = left_name
+	scoreboard.right_label = right_name
+	scoreboard.queue_redraw()
+
 func set_match_time(seconds: float) -> void:
 	match_timer.set_time_remaining(seconds)
 
@@ -108,7 +114,8 @@ func set_match_overtime_elapsed(seconds: float) -> void:
 	match_timer.set_overtime_elapsed(seconds)
 
 func show_match_result(player_won: bool) -> void:
-	show_banner("SPIELER GEWINNT!" if player_won else "KI GEWINNT!")
+	var winner: String = scoreboard.left_label if player_won else scoreboard.right_label
+	show_banner("%s GEWINNT!" % winner)
 
 ## Fuer grosse Ankuendigungstexte in der Dignitas-Schriftart (Orbitron) - z.B. "VERLÄNGERUNG!".
 ## Anders als show_countdown() (die nur fuer einzelne, riesige Ziffern gedacht ist und laengere

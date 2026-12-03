@@ -129,12 +129,19 @@ func _setup_online(s: float) -> void:
 	var is_server: bool = MatchConfig.session_kind == MatchConfig.SessionKind.DEDICATED_SERVER
 	var local_slot: int = MatchConfig.online_slot if not is_server else -1
 
+	var my_team: String = _team_for_slot(local_slot) if local_slot >= 0 else "left"
 	for slot in range(slot_count):
 		var pos: Vector2 = _slot_position(slot) * s
 		var team: String = _team_for_slot(slot)
 		var own_x: float = left_goal_x if team == "left" else right_goal_x
 		var target_x: float = right_goal_x if team == "left" else left_goal_x
-		var tint: Color = Color(1, 1, 1, 1) if team == "left" else AWAY_TEAM_COLOR
+		# Aus Sicht dieses Rechners: man selbst ist immer weiss, ein Mitspieler hellblau (wie
+		# offline die KI-Mitspieler), die Gegner schwarz.
+		var tint: Color = AWAY_TEAM_COLOR
+		if slot == local_slot:
+			tint = Color(1, 1, 1, 1)
+		elif team == my_team:
+			tint = teammate_color
 		var is_local: bool = not is_server and slot == local_slot
 		_spawn_online_player(pos, own_x, target_x, slot, tint, is_server, is_local)
 	_start_online_sim.call_deferred(s, slot_count, local_slot)
