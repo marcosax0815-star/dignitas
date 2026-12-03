@@ -33,7 +33,7 @@ var _layout_offset := Vector2.ZERO
 
 ## Link zum Dignitas-Discord (Button unten rechts auf der Startseite).
 const DISCORD_URL: String = "https://discord.gg/dmxEjAyRwW"
-var _discord_button: Button = null
+var _discord_button: TextureButton = null
 
 ## Wird so lange kein Gegner gefunden, geht es automatisch gegen die KI los (gleicher Modus).
 const AI_FALLBACK_SECONDS: float = 30.0
@@ -107,25 +107,27 @@ func _relayout() -> void:
 	if background.material is ShaderMaterial:
 		(background.material as ShaderMaterial).set_shader_parameter("resolution", visible_size)
 
-## Button unten rechts: oeffnet den Discord-Server in einem neuen Tab. Mit dem Discord-Logo
-## (theme/discord_logo.png), Aussehen sonst wie alle Buttons (Theme).
+## Nur das Discord-Logo unten rechts (ohne Rahmen/Text): oeffnet den Discord-Server in einem
+## neuen Tab. Beim Darueberfahren leicht heller und groesser.
 func _create_discord_button() -> void:
-	_discord_button = Button.new()
-	_discord_button.name = "DiscordButton"
-	_discord_button.text = "      Discord"
-	_discord_button.size = Vector2(210, 56)
-	_discord_button.add_theme_font_size_override("font_size", 20)
-	_discord_button.tooltip_text = "Zu unserem Discord"
-	_discord_button.pressed.connect(func() -> void: OS.shell_open(DISCORD_URL))
-	var icon := TextureRect.new()
-	icon.texture = preload("res://theme/discord_logo.png")
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.position = Vector2(30, 12)
-	icon.size = Vector2(44, 32)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_discord_button.add_child(icon)
-	add_child(_discord_button)
+	var b := TextureButton.new()
+	b.name = "DiscordButton"
+	b.texture_normal = preload("res://theme/discord_logo.png")
+	b.ignore_texture_size = true
+	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	b.size = Vector2(72, 52)
+	b.pivot_offset = b.size / 2.0
+	b.tooltip_text = "Zu unserem Discord"
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.pressed.connect(func() -> void: OS.shell_open(DISCORD_URL))
+	b.mouse_entered.connect(func() -> void:
+		b.modulate = Color(1.15, 1.15, 1.15)
+		b.scale = Vector2(1.08, 1.08))
+	b.mouse_exited.connect(func() -> void:
+		b.modulate = Color(1, 1, 1)
+		b.scale = Vector2.ONE)
+	add_child(b)
+	_discord_button = b
 
 func _hide_front_buttons() -> void:
 	title_label.visible = false
