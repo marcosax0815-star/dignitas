@@ -9,9 +9,8 @@ extends BallUnit
 
 ## Dezenter Ring um den Spieler, der die Schuss-Reichweite zeigt (ab wo der Ball getroffen wird).
 @export var shoot_ring_color: Color = Color(0.7, 0.7, 0.7, 0.35)
-## Farbe, auf die der Ring beim Schiessen kurz aufleuchtet (grau: hebt sich vom weissen Spieler
-## UND vom schwarzen Hintergrund ab).
-@export var shoot_ring_flash_color: Color = Color(0.5, 0.5, 0.5, 1.0)
+## Farbe, auf die der Ring beim Schiessen kurz aufleuchtet (weinrot).
+@export var shoot_ring_flash_color: Color = Color(0.65, 0.08, 0.2, 1.0)
 @export var shoot_ring_width: float = 4.0
 ## Wie lange das Aufleuchten beim Schuss dauert, bevor es wieder zum dezenten Grau abklingt.
 @export var shoot_ring_flash_duration: float = 0.15
