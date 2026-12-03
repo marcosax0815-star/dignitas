@@ -31,6 +31,10 @@ var _layout_offset := Vector2.ZERO
 @onready var search_cancel_button: Button = $SearchingPanel/SearchCancelButton
 @onready var ai_fallback_label: Label = $SearchingPanel/AiFallbackLabel
 
+## Link zum Dignitas-Discord (Button unten rechts auf der Startseite).
+const DISCORD_URL: String = "https://discord.gg/dmxEjAyRwW"
+var _discord_button: Button = null
+
 ## Wird so lange kein Gegner gefunden, geht es automatisch gegen die KI los (gleicher Modus).
 const AI_FALLBACK_SECONDS: float = 30.0
 ## Restzeit bis zum KI-Match (Anzeige) und ob gerade gesucht wird.
@@ -43,6 +47,7 @@ var _search_active: bool = false
 var _connect_resolved: bool = false
 
 func _ready() -> void:
+	_create_discord_button()
 	mode_panel.visible = false
 	options_panel.visible = false
 	controls_panel.visible = false
@@ -92,13 +97,33 @@ func _relayout() -> void:
 			for inner in child.get_children():
 				if inner is Control:
 					inner.position += delta
-		elif child is Control and child != background:
+		elif child is Control and child != background and child != _discord_button:
 			child.position += delta
 	_layout_offset = new_offset
+	if _discord_button:
+		_discord_button.position = visible_size - _discord_button.size - Vector2(36, 32)
 	background.position = Vector2.ZERO
 	background.size = visible_size
 	if background.material is ShaderMaterial:
 		(background.material as ShaderMaterial).set_shader_parameter("resolution", visible_size)
+
+## Button unten rechts: oeffnet den Discord-Server in einem neuen Tab. Eigenes Sprechblasen-
+## Symbol (gezeichnet von discord_icon.gd), Aussehen sonst wie alle Buttons (Theme).
+func _create_discord_button() -> void:
+	_discord_button = Button.new()
+	_discord_button.name = "DiscordButton"
+	_discord_button.text = "      Discord"
+	_discord_button.size = Vector2(210, 56)
+	_discord_button.add_theme_font_size_override("font_size", 20)
+	_discord_button.tooltip_text = "Zu unserem Discord"
+	_discord_button.pressed.connect(func() -> void: OS.shell_open(DISCORD_URL))
+	var icon := Control.new()
+	icon.set_script(preload("res://scripts/discord_icon.gd"))
+	icon.position = Vector2(34, 14)
+	icon.size = Vector2(34, 28)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_discord_button.add_child(icon)
+	add_child(_discord_button)
 
 func _hide_front_buttons() -> void:
 	title_label.visible = false
