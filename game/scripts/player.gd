@@ -12,7 +12,7 @@ extends BallUnit
 ## Farbe, auf die der Ring beim Schiessen kurz aufleuchtet (grau: hebt sich vom weissen Spieler
 ## UND vom schwarzen Hintergrund ab).
 @export var shoot_ring_flash_color: Color = Color(0.5, 0.5, 0.5, 1.0)
-@export var shoot_ring_width: float = 2.5
+@export var shoot_ring_width: float = 4.0
 ## Wie lange das Aufleuchten beim Schuss dauert, bevor es wieder zum dezenten Grau abklingt.
 @export var shoot_ring_flash_duration: float = 0.15
 
