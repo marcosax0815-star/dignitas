@@ -72,6 +72,9 @@ var _states: Dictionary = {}     ## Tick -> Zustand NACH diesem Tick
 var _pred: Dictionary = {}       ## Tick -> fuer die Vorhersage benutzter Eingabe-Vektor
 var _conf: Dictionary = {}       ## Tick -> bestaetigter Eingabe-Vektor
 var _local: Dictionary = {}      ## Tick -> eigene Eingabe
+## Fruehester falsch vorhergesagter Tick seit dem letzten Frame (-1 = keiner). Alle Korrekturen
+## eines Frames werden gesammelt und dann EINMAL neu gerechnet (spart viel Rechenzeit).
+var _pending_rb: int = -1
 var _last_conf_vec: PackedInt64Array = PackedInt64Array()
 var _margin: float = MARGIN_TARGET  ## geglaetteter Vorlauf der eigenen Eingaben beim Server (Ticks)
 var _clock_acc: float = 0.0
@@ -348,6 +351,7 @@ func _reset_timeline(tick: int, state: PackedInt64Array) -> void:
 	_pred = {}
 	_conf = {}
 	_local = {}
+	_pending_rb = -1
 
 func _client_physics(delta: float) -> void:
 	_update_ping(delta)
@@ -366,6 +370,7 @@ func _client_physics(delta: float) -> void:
 	_clock_acc += rate
 	var steps: int = int(_clock_acc)
 	_clock_acc -= steps
+	_apply_pending_rollback()
 	if _present - _C >= MAX_UNCONFIRMED_TICKS:
 		steps = 0
 	for _i in range(steps):
@@ -435,12 +440,19 @@ func s_inputs(first_tick: int, vecs: Array) -> void:
 		# Nur schon angezeigte Ticks koennen falsch vorhergesagt sein.
 		if mismatch < 0 and t <= _present and _pred.get(t) != vec:
 			mismatch = t
-	if mismatch >= 0:
-		_rollback(mismatch, _present)
-	if last_tick > _present + 12:
-		# Weit zurueckgefallen (z.B. Tab war im Hintergrund): direkt aufholen.
-		_rollback(_present + 1, last_tick)
+	if mismatch >= 0 and (_pending_rb < 0 or mismatch < _pending_rb):
+		_pending_rb = mismatch
 	_C = last_tick
+
+## Gesammelte Korrekturen anwenden (einmal pro Frame), danach alte Daten wegraeumen.
+func _apply_pending_rollback() -> void:
+	if _pending_rb >= 0:
+		var m: int = _pending_rb
+		_pending_rb = -1
+		_rollback(m, _present)
+	if _C > _present + 12:
+		# Weit zurueckgefallen (z.B. Tab war im Hintergrund): direkt aufholen.
+		_rollback(_present + 1, _C)
 	# Alte Daten wegraeumen (bestaetigt UND schon gerechnet = nie wieder gebraucht).
 	var keep_from: int = mini(_C, _present)
 	for d in [_pred, _conf, _local]:
@@ -512,6 +524,8 @@ func _sync_visuals(delta: float) -> void:
 func s_check(t: int, checksum: int) -> void:
 	if not _is_client() or not _started:
 		return
+	# Erst ausstehende Korrekturen rechnen, sonst wird ein veralteter Zustand verglichen.
+	_apply_pending_rollback()
 	var st: Variant = _states.get(t)
 	if st == null or t > _C:
 		return

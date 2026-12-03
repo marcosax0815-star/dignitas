@@ -43,6 +43,9 @@ const DIRS: Array = [
 
 ## Beschleunigungs-Kurven (vorberechnet, damit keine pow()-Funktion gebraucht wird):
 ## eased(k) = (curve^(k/84) - 1) / (curve - 1), k = Ticks seit Anlaufbeginn (0.7 s = 84 Ticks).
+## Dieselben Richtungen als flache Listen (schneller im Zugriff pro Tick).
+const DIR_X: PackedInt64Array = [0, N, R2, 0, -R2, -N, -R2, 0, R2]
+const DIR_Y: PackedInt64Array = [0, 0, R2, N, R2, 0, -R2, -N, -R2]
 const RAMP_TICKS: int = 84
 const EASE_PLAYER: Array = [0, 10428, 20888, 31381, 41906, 52465, 63057, 73682, 84340, 95031, 105756, 116514, 127306, 138132, 148992, 159885, 170813, 181775, 192771, 203802, 214867, 225967, 237101, 248270, 259474, 270714, 281988, 293298, 304643, 316024, 327440, 338892, 350379, 361903, 373463, 385058, 396691, 408359, 420064, 431806, 443584, 455399, 467251, 479141, 491067, 503031, 515032, 527071, 539147, 551261, 563413, 575603, 587832, 600098, 612403, 624746, 637128, 649549, 662008, 674507, 687044, 699621, 712237, 724893, 737588, 750323, 763098, 775913, 788767, 801662, 814598, 827574, 840590, 853647, 866745, 879884, 893064, 906286, 919548, 932852, 946198, 959586, 973015, 986486, 1000000]
 const EASE_AI: Array = [0, 8777, 17617, 26518, 35482, 44508, 53598, 62752, 71970, 81253, 90601, 100015, 109495, 119041, 128654, 138335, 148084, 157902, 167788, 177744, 187769, 197865, 208032, 218270, 228581, 238963, 249419, 259948, 270550, 281228, 291980, 302808, 313712, 324692, 335750, 346885, 358098, 369390, 380761, 392213, 403744, 415357, 427051, 438827, 450686, 462628, 474654, 486765, 498961, 511242, 523609, 536063, 548605, 561235, 573954, 586761, 599659, 612647, 625727, 638898, 652162, 665519, 678970, 692515, 706155, 719892, 733724, 747654, 761681, 775807, 790033, 804358, 818783, 833310, 847939, 862671, 877506, 892446, 907490, 922640, 937896, 953259, 968731, 984311, 1000000]
@@ -136,6 +139,10 @@ var _ball_start_y: int = 0
 var _circles: Array = []
 var _rects: Array = []
 var _corners: Array = []
+## Flache Kopien fuer die Kollisionspruefung (pro Tick viele Zugriffe -> Packed-Arrays).
+var _circ_f: PackedInt64Array = PackedInt64Array()   ## je 5: x, y, r, e, mask
+var _rect_f: PackedInt64Array = PackedInt64Array()   ## je 6: cx, cy, hw, hh, e, mask
+var _corn_f: PackedInt64Array = PackedInt64Array()   ## je 6: ax, ay, R, sx, sy, e
 ## Tore: [mouth_x, center_y, half_h, inward_sign, side]  (side 0 = linkes Tor, 1 = rechtes)
 var _goals: Array = []
 
@@ -170,6 +177,15 @@ func setup(scale: float, units: Array, ball_x: float, ball_y: float) -> void:
 	_ball_start_x = _px(ball_x)
 	_ball_start_y = _px(ball_y)
 	_build_geometry(scale)
+	_circ_f = PackedInt64Array()
+	for c in _circles:
+		_circ_f.append_array(PackedInt64Array([c[0], c[1], c[2], c[3], c[4]]))
+	_rect_f = PackedInt64Array()
+	for w in _rects:
+		_rect_f.append_array(PackedInt64Array([w[0], w[1], w[2], w[3], w[4], w[5]]))
+	_corn_f = PackedInt64Array()
+	for c in _corners:
+		_corn_f.append_array(PackedInt64Array([c[0], c[1], c[2], c[3], c[4], c[5]]))
 	state[G_BALL_VISIBLE] = 1
 	state[G_LAST_TOUCHER] = -1
 	state[G_PREV_TOUCHER] = -1
@@ -338,7 +354,11 @@ func step(inputs) -> void:
 ## --- Einheiten ------------------------------------------------------------------------------
 func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 	var b: int = UNITS_START + i * U_STRIDE
-	var d: Array = DIRS[inp & IN_DIR_MASK] if (inp & IN_DIR_MASK) < DIRS.size() else DIRS[0]
+	var di: int = inp & IN_DIR_MASK
+	if di >= 9:
+		di = 0
+	var dx: int = DIR_X[di]
+	var dy: int = DIR_Y[di]
 	var human: bool = _is_human[i] != 0
 
 	if human:
@@ -347,11 +367,11 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		if (inp & IN_TRAP) != 0:
 			state[b + U_TRAP_T] = TRAP_TICKS
 		if (inp & IN_DASH) != 0:
-			_try_dash(b, d)
+			_try_dash(b, dx, dy)
 
 	# Langsamer beim Dribbeln (wie player.gd).
 	var mult: int = DRIBBLE_MULT if (human and state[b + U_TOUCHING] != 0) else N
-	_move(i, b, d, mult)
+	_move(i, b, dx, dy, mult)
 	if human:
 		_process_dash(b)
 		_ball_contact(i, b, ball_frozen)
@@ -361,49 +381,49 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		if power > 0 and not ball_frozen:
 			_kick(i, b, power * 1000)
 
-func _move(i: int, b: int, d: Array, mult: int) -> void:
+func _move(i: int, b: int, d0: int, d1: int, mult: int) -> void:
 	var vx: int = state[b + U_VX]
 	var vy: int = state[b + U_VY]
-	if d[0] != 0 or d[1] != 0:
+	if d0 != 0 or d1 != 0:
 		var ldx: int = state[b + U_LDX]
 		var ldy: int = state[b + U_LDY]
 		if ldx != 0 or ldy != 0:
-			var dot: int = (ldx * d[0] + ldy * d[1]) / N
+			var dot: int = (ldx * d0 + ldy * d1) / N
 			if dot < 0:
 				state[b + U_RAMP] = state[b + U_RAMP] * clampi(N + dot, 0, N) / N
-		state[b + U_LDX] = d[0]
-		state[b + U_LDY] = d[1]
+		state[b + U_LDX] = d0
+		state[b + U_LDY] = d1
 		state[b + U_RAMP] = mini(state[b + U_RAMP] + 1, RAMP_TICKS)
 		var eased: int = _ease[i][state[b + U_RAMP]]
 		var s0: int = _speed_start[i] * mult / N
 		var s1: int = _speed_max[i] * mult / N
 		var cap: int = s0 + (s1 - s0) * eased / N
-		var tx: int = d[0] * cap / N
-		var ty: int = d[1] * cap / N
-		var v: Array = _move_toward(vx, vy, tx, ty, _accel_tick[i])
-		state[b + U_VX] = v[0]
-		state[b + U_VY] = v[1]
+		var tx: int = d0 * cap / N
+		var ty: int = d1 * cap / N
+		_vel_toward(b + U_VX, tx, ty, _accel_tick[i])
 	else:
-		var v2: Array = _move_toward(vx, vy, 0, 0, _stop_tick[i])
-		state[b + U_VX] = v2[0]
-		state[b + U_VY] = v2[1]
+		_vel_toward(b + U_VX, 0, 0, _stop_tick[i])
 		state[b + U_RAMP] = 0
 		state[b + U_LDX] = 0
 		state[b + U_LDY] = 0
 
-static func _move_toward(x: int, y: int, tx: int, ty: int, step_len: int) -> Array:
+## Geschwindigkeit (state[vi], state[vi+1]) um hoechstens step_len Richtung (tx, ty) aendern.
+func _vel_toward(vi: int, tx: int, ty: int, step_len: int) -> void:
+	var x: int = state[vi]
+	var y: int = state[vi + 1]
 	var dx: int = tx - x
 	var dy: int = ty - y
 	var dist: int = isqrt(dx * dx + dy * dy)
 	if dist <= step_len or dist == 0:
-		return [tx, ty]
-	return [x + dx * step_len / dist, y + dy * step_len / dist]
+		state[vi] = tx
+		state[vi + 1] = ty
+		return
+	state[vi] = x + dx * step_len / dist
+	state[vi + 1] = y + dy * step_len / dist
 
-func _try_dash(b: int, d: Array) -> void:
+func _try_dash(b: int, dx: int, dy: int) -> void:
 	if state[b + U_DASH_CD] > 0 or state[b + U_DASH_T] > 0:
 		return
-	var dx: int = d[0]
-	var dy: int = d[1]
 	if dx == 0 and dy == 0:
 		dx = state[b + U_LDX]
 		dy = state[b + U_LDY]
@@ -439,9 +459,7 @@ func _ball_contact(i: int, b: int, ball_frozen: bool) -> void:
 			state[B_VY] = state[B_VY] * TRAP_RETENTION / N
 			state[b + U_TRAP_T] = 0
 		else:
-			var v: Array = _move_toward(state[B_VX], state[B_VY], state[b + U_VX], state[b + U_VY], CONTACT_PULL_PER_TICK)
-			state[B_VX] = v[0]
-			state[B_VY] = v[1]
+			_vel_toward(B_VX, state[b + U_VX], state[b + U_VY], CONTACT_PULL_PER_TICK)
 	state[b + U_TOUCHING] = 1 if touching else 0
 
 func _process_shoot(i: int, b: int, ball_frozen: bool) -> void:
@@ -561,14 +579,23 @@ func _circle_pair(a: int, ra: int, inv_a: int, b: int, rb: int, inv_b: int, e: i
 
 ## Kreis gegen statische Kreise (Pfosten) und Rechtecke (Waende).
 func _static_shapes(a: int, r: int, mask: int) -> void:
-	for c in _circles:
-		if (c[4] & mask) == 0:
+	var px: int = state[a]
+	var py: int = state[a + 1]
+	var nc: int = _circ_f.size()
+	var ci: int = 0
+	while ci < nc:
+		if (_circ_f[ci + 4] & mask) == 0:
+			ci += 5
 			continue
-		var dx: int = state[a] - c[0]
-		var dy: int = state[a + 1] - c[1]
-		var rs: int = r + c[2]
+		var dx: int = px - _circ_f[ci]
+		var dy: int = py - _circ_f[ci + 1]
+		var rs: int = r + _circ_f[ci + 2]
+		if dx >= rs or dx <= -rs or dy >= rs or dy <= -rs:
+			ci += 5
+			continue
 		var d2: int = dx * dx + dy * dy
 		if d2 >= rs * rs:
+			ci += 5
 			continue
 		var dist: int = isqrt(d2)
 		var nx: int = N
@@ -576,14 +603,29 @@ func _static_shapes(a: int, r: int, mask: int) -> void:
 		if dist > 0:
 			nx = dx * N / dist
 			ny = dy * N / dist
-		_push_static(a, nx, ny, rs - dist, c[3])
-	for w in _rects:
-		if (w[5] & mask) == 0:
+		_push_static(a, nx, ny, rs - dist, _circ_f[ci + 3])
+		px = state[a]
+		py = state[a + 1]
+		ci += 5
+	var nr: int = _rect_f.size()
+	var ri: int = 0
+	while ri < nr:
+		var w0: int = _rect_f[ri]
+		var w1: int = _rect_f[ri + 1]
+		var w2: int = _rect_f[ri + 2]
+		var w3: int = _rect_f[ri + 3]
+		var w4: int = _rect_f[ri + 4]
+		var w5: int = _rect_f[ri + 5]
+		ri += 6
+		if (w5 & mask) == 0:
 			continue
-		var px: int = state[a]
-		var py: int = state[a + 1]
-		var qx: int = clampi(px, w[0] - w[2], w[0] + w[2])
-		var qy: int = clampi(py, w[1] - w[3], w[1] + w[3])
+		px = state[a]
+		py = state[a + 1]
+		# Schneller Ausschluss: Kreis-Bounding-Box beruehrt das Rechteck nicht.
+		if px - r >= w0 + w2 or px + r <= w0 - w2 or py - r >= w1 + w3 or py + r <= w1 - w3:
+			continue
+		var qx: int = clampi(px, w0 - w2, w0 + w2)
+		var qy: int = clampi(py, w1 - w3, w1 + w3)
 		var dx2: int = px - qx
 		var dy2: int = py - qy
 		var d22: int = dx2 * dx2 + dy2 * dy2
@@ -591,39 +633,48 @@ func _static_shapes(a: int, r: int, mask: int) -> void:
 			continue
 		if d22 > 0:
 			var dist2: int = isqrt(d22)
-			_push_static(a, dx2 * N / dist2, dy2 * N / dist2, r - dist2, w[4])
+			_push_static(a, dx2 * N / dist2, dy2 * N / dist2, r - dist2, w4)
 		else:
 			# Mittelpunkt im Rechteck: auf kuerzestem Weg hinaus.
-			var left: int = px - (w[0] - w[2])
-			var right: int = (w[0] + w[2]) - px
-			var top: int = py - (w[1] - w[3])
-			var bottom: int = (w[1] + w[3]) - py
+			var left: int = px - (w0 - w2)
+			var right: int = (w0 + w2) - px
+			var top: int = py - (w1 - w3)
+			var bottom: int = (w1 + w3) - py
 			var m: int = mini(mini(left, right), mini(top, bottom))
 			if m == left:
-				_push_static(a, -N, 0, left + r, w[4])
+				_push_static(a, -N, 0, left + r, w4)
 			elif m == right:
-				_push_static(a, N, 0, right + r, w[4])
+				_push_static(a, N, 0, right + r, w4)
 			elif m == top:
-				_push_static(a, 0, -N, top + r, w[4])
+				_push_static(a, 0, -N, top + r, w4)
 			else:
-				_push_static(a, 0, N, bottom + r, w[4])
+				_push_static(a, 0, N, bottom + r, w4)
 
 ## Abgerundete Ecken: im Eckbereich muss der Ball innerhalb des Viertelkreises bleiben.
 func _ball_corners() -> void:
-	for c in _corners:
+	var n: int = _corn_f.size()
+	var k: int = 0
+	while k < n:
+		var c0: int = _corn_f[k]
+		var c1: int = _corn_f[k + 1]
+		var c2: int = _corn_f[k + 2]
+		var c3: int = _corn_f[k + 3]
+		var c4: int = _corn_f[k + 4]
+		var c5: int = _corn_f[k + 5]
+		k += 6
 		var px: int = state[B_X]
 		var py: int = state[B_Y]
 		# Nur zwischen Feldecke und Kreismittelpunkt (in beiden Achsen).
-		if (px - c[0]) * c[3] >= 0 or (py - c[1]) * c[4] >= 0:
+		if (px - c0) * c3 >= 0 or (py - c1) * c4 >= 0:
 			continue
-		var dx: int = c[0] - px
-		var dy: int = c[1] - py
+		var dx: int = c0 - px
+		var dy: int = c1 - py
 		var dist: int = isqrt(dx * dx + dy * dy)
-		var limit: int = c[2] - BALL_RADIUS
+		var limit: int = c2 - BALL_RADIUS
 		if dist <= limit or dist == 0:
 			continue
 		# Normale zeigt zurueck ins Feld (zum Kreismittelpunkt).
-		_push_static(B_X, dx * N / dist, dy * N / dist, dist - limit, c[5])
+		_push_static(B_X, dx * N / dist, dy * N / dist, dist - limit, c5)
 
 ## Gegen etwas Unbewegliches: hinausschieben und (falls hineinlaufend) abprallen.
 func _push_static(a: int, nx: int, ny: int, pen: int, e: int) -> void:
