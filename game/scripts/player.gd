@@ -12,7 +12,7 @@ extends BallUnit
 ## Farbe, auf die der Ring beim Schiessen kurz aufleuchtet (grau: hebt sich vom weissen Spieler
 ## UND vom schwarzen Hintergrund ab).
 @export var shoot_ring_flash_color: Color = Color(0.5, 0.5, 0.5, 1.0)
-@export var shoot_ring_width: float = 6.0
+@export var shoot_ring_width: float = 2.5
 ## Wie lange das Aufleuchten beim Schuss dauert, bevor es wieder zum dezenten Grau abklingt.
 @export var shoot_ring_flash_duration: float = 0.15
 
@@ -85,5 +85,5 @@ func _draw() -> void:
 	super._draw()
 	var t: float = clampf(shoot_flash_timer / shoot_ring_flash_duration, 0.0, 1.0) if shoot_ring_flash_duration > 0.0 else 0.0
 	var ring_color: Color = shoot_ring_color.lerp(shoot_ring_flash_color, t)
-	# Beim Aufleuchten etwas breiter, damit es gut auffaellt.
-	draw_arc(Vector2.ZERO, radius, 0, TAU, 48, ring_color, shoot_ring_width * (1.0 + 0.6 * t), true)
+	# Duenner Ring direkt ausserhalb der Figur (auf dem schwarzen Hintergrund gut zu sehen).
+	draw_arc(Vector2.ZERO, radius + shoot_ring_width / 2.0, 0, TAU, 48, ring_color, shoot_ring_width, true)
