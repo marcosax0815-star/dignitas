@@ -121,6 +121,18 @@ theme_override_font_sizes/font_size = 36
 horizontal_alignment = 1
 text = "Suche Gegner..."
 
+[node name="AiFallbackLabel" type="Label" parent="SearchingPanel"]
+offset_left = 0.0
+offset_top = 300.0
+offset_right = 1600.0
+offset_bottom = 350.0
+theme_override_fonts/font = SubResource("FontVariation_title")
+theme_override_font_sizes/font_size = 22
+theme_override_colors/font_color = Color(1, 1, 1, 0.7)
+horizontal_alignment = 1
+vertical_alignment = 1
+text = ""
+
 [node name="SearchCancelButton" type="Button" parent="SearchingPanel"]
 offset_left = 650.0
 offset_top = 500.0

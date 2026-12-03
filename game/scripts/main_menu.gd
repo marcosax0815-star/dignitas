@@ -29,6 +29,12 @@ var _layout_offset := Vector2.ZERO
 @onready var searching_panel: Panel = $SearchingPanel
 @onready var searching_label: Label = $SearchingPanel/SearchingLabel
 @onready var search_cancel_button: Button = $SearchingPanel/SearchCancelButton
+@onready var ai_fallback_label: Label = $SearchingPanel/AiFallbackLabel
+
+## Wird so lange kein Gegner gefunden, geht es automatisch gegen die KI los (gleicher Modus).
+const AI_FALLBACK_SECONDS: float = 30.0
+## Restzeit bis zum KI-Match; < 0 = kein Countdown aktiv (nicht am Suchen / Gegner gefunden).
+var _ai_fallback_left: float = -1.0
 @onready var matchmaking_client: Node = $MatchmakingClient
 
 ## Verhindert, dass ein spaeter noch feuernder Verbindungs-Timeout nach einer bereits
@@ -150,17 +156,49 @@ func _on_mp_mode_selected(mode: String) -> void:
 	mp_mode_panel.visible = false
 	searching_label.text = "Verbinde..."
 	searching_panel.visible = true
+	_ai_fallback_left = AI_FALLBACK_SECONDS
+	_update_ai_fallback_label()
 	matchmaking_client.start_search(mode)
+
+func _process(delta: float) -> void:
+	if _ai_fallback_left < 0.0 or not searching_panel.visible:
+		return
+	_ai_fallback_left -= delta
+	if _ai_fallback_left <= 0.0:
+		_start_ai_fallback()
+	else:
+		_update_ai_fallback_label()
+
+func _update_ai_fallback_label() -> void:
+	if _ai_fallback_left < 0.0:
+		ai_fallback_label.text = ""
+	else:
+		ai_fallback_label.text = "Kein Gegner? In %d Sekunden spielst du gegen die KI" % ceili(_ai_fallback_left)
+
+## 30 Sekunden kein Gegner: Suche beenden und ein normales Offline-Match gegen die KI starten.
+func _start_ai_fallback() -> void:
+	_ai_fallback_left = -1.0
+	matchmaking_client.cancel_search()
+	searching_label.text = "Kein Gegner gefunden - Spiel gegen die KI"
+	ai_fallback_label.text = ""
+	await get_tree().create_timer(1.0).timeout
+	if not is_inside_tree():
+		return
+	_on_mode_selected(MatchConfig.mode)
 
 func _on_search_status(text: String) -> void:
 	searching_label.text = text
 
 func _on_search_cancel_pressed() -> void:
+	_ai_fallback_left = -1.0
+	_update_ai_fallback_label()
 	matchmaking_client.cancel_search()
 	searching_panel.visible = false
 	_show_front_buttons()
 
 func _on_search_failed(reason: String) -> void:
+	_ai_fallback_left = -1.0
+	_update_ai_fallback_label()
 	if reason == "version_client_old":
 		# Im Browser ist noch eine alte Version geladen -> Seite neu laden holt die neue.
 		searching_label.text = "Neue Version - Seite wird neu geladen..."
@@ -177,6 +215,9 @@ func _on_search_failed(reason: String) -> void:
 ## Szenenwechsel passiert erst NACH erfolgreicher Verbindung, nicht schon beim Klick - so ist
 ## net_auth.gd's authenticate-RPC in Main.tscn garantiert sofort nutzbar.
 func _on_match_found(host: String, port: int, slot: int, _team: String, token: String) -> void:
+	# Gegner gefunden -> kein KI-Match mehr.
+	_ai_fallback_left = -1.0
+	_update_ai_fallback_label()
 	MatchConfig.online_server_host = host
 	MatchConfig.online_server_port = port
 	MatchConfig.online_slot = slot
