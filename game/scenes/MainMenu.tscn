@@ -43,29 +43,29 @@ text = "Dignitas"
 
 [node name="PlayOfflineButton" type="Button" parent="."]
 layout_mode = 0
-offset_left = 650.0
-offset_top = 460.0
-offset_right = 950.0
+offset_left = 630.0
+offset_top = 440.0
+offset_right = 970.0
 offset_bottom = 520.0
-theme_override_font_sizes/font_size = 23
+theme_override_font_sizes/font_size = 26
 text = "Offline Spielen"
 
 [node name="MultiplayerButton" type="Button" parent="."]
 layout_mode = 0
-offset_left = 650.0
-offset_top = 550.0
-offset_right = 950.0
-offset_bottom = 610.0
-theme_override_font_sizes/font_size = 23
+offset_left = 630.0
+offset_top = 545.0
+offset_right = 970.0
+offset_bottom = 625.0
+theme_override_font_sizes/font_size = 26
 text = "Multiplayer"
 
 [node name="OptionsButton" type="Button" parent="."]
 layout_mode = 0
-offset_left = 650.0
-offset_top = 640.0
-offset_right = 950.0
-offset_bottom = 700.0
-theme_override_font_sizes/font_size = 23
+offset_left = 630.0
+offset_top = 650.0
+offset_right = 970.0
+offset_bottom = 730.0
+theme_override_font_sizes/font_size = 26
 text = "Optionen"
 
 [node name="MultiplayerModePanel" type="Control" parent="."]
