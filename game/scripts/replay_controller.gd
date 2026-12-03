@@ -10,6 +10,9 @@ var _frames: Array = []
 var _units: Array = []
 var _football: Node = null
 var _playing: bool = false
+## Nach dem letzten Frame bleibt das Bild (Positionen + Kamera) stehen, bis game_manager.gd
+## release() aufruft - sonst springen alle noch waehrend des Replay-Rahmens auf ihre echte Position.
+var _holding: bool = false
 var _elapsed: float = 0.0
 var _start_time: float = 0.0
 var _idx: int = 0
@@ -26,6 +29,7 @@ func play(frames: Array, units: Array, football: Node) -> void:
 	_elapsed = 0.0
 	_idx = 0
 	_playing = true
+	_holding = false
 	_camera = get_viewport().get_camera_2d()
 	_apply_frame(_frames[0])
 
@@ -33,8 +37,18 @@ func skip() -> void:
 	if not _playing:
 		return
 	_playing = false
-	_restore_camera()
+	_holding = true
 	finished.emit()
+
+## Wiederholung komplett vorbei (inkl. Standbild am Ende): Kamera wieder zum Spieler.
+func release() -> void:
+	_playing = false
+	_holding = false
+	_restore_camera()
+
+## true, solange die Wiederholung (oder ihr Standbild am Ende) zu sehen ist.
+func is_showing() -> bool:
+	return _playing or _holding
 
 func _physics_process(delta: float) -> void:
 	if not _playing:
@@ -46,7 +60,7 @@ func _physics_process(delta: float) -> void:
 	_apply_frame(_frames[_idx])
 	if _idx >= _frames.size() - 1:
 		_playing = false
-		_restore_camera()
+		_holding = true
 		finished.emit()
 
 func _apply_frame(frame: Dictionary) -> void:

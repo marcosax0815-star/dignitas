@@ -219,6 +219,7 @@ func play_replay(frames: Array) -> void:
 			await get_tree().create_timer(0.1).timeout
 			held += 0.1
 
+	replay_controller.release()
 	if hud:
 		if hud.replay_skip_requested.is_connected(on_skip):
 			hud.replay_skip_requested.disconnect(on_skip)

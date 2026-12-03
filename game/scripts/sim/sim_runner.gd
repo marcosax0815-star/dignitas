@@ -129,7 +129,7 @@ func sync_views() -> void:
 		u.sim_velocity = sim.unit_vel(i)
 		if "dash_cooldown_timer" in u:
 			u.dash_cooldown_timer = sim.unit_dash_cooldown_seconds(i)
-	if _replay_controller and _replay_controller.get("_playing"):
+	if _replay_controller and _replay_controller.is_showing():
 		return
 	for i in range(units.size()):
 		units[i].global_position = sim.unit_pos(i)

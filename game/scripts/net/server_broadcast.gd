@@ -450,7 +450,7 @@ func _display_positions() -> Array:
 ## Anzeige = Simulation + abklingende Korrektur.
 func _sync_visuals(delta: float) -> void:
 	_runner.sync_views()
-	var replaying: bool = _runner._replay_controller and _runner._replay_controller.get("_playing")
+	var replaying: bool = _runner._replay_controller and _runner._replay_controller.is_showing()
 	var k: float = exp(-SMOOTH_DECAY * delta)
 	for i in range(_offsets.size()):
 		_offsets[i] = _offsets[i] * k
@@ -536,12 +536,13 @@ func net_event(event_name: String, args: Array) -> void:
 		"replay_end":
 			# Ohne eigene Aufzeichnung lief keine Wiedergabe - dann Rahmen/REC hier ausblenden.
 			var rc_end: Node = _runner._replay_controller
-			if hud and not (rc_end and rc_end.get("_playing")):
+			if hud and not (rc_end and rc_end.is_showing()):
 				hud.hide_recording_badge()
 		"countdown":
+			# Countdown laeuft schon -> eigene Wiederholung (falls noch zu sehen) beenden.
 			var rc: Node = _runner._replay_controller
-			if rc and rc.get("_playing"):
-				rc.skip()
+			if rc and rc.is_showing() and hud:
+				hud.replay_skip_requested.emit()
 			if hud:
 				hud.show_countdown(args[0])
 		"countdown_end":
