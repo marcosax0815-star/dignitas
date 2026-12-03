@@ -64,8 +64,8 @@ func _setup_offline(s: float) -> void:
 		_spawn_ai(Vector2(1920, 500) * s, right_goal_x, left_goal_x, true)
 		_spawn_ai(Vector2(1920, 940) * s, right_goal_x, left_goal_x, true)
 	else:
-		var opponent := _spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x)
-		_make_easy(opponent)
+		# Gleich stark wie die gegnerischen 2v2-KIs.
+		_spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x, true)
 	_start_sim.call_deferred(s)
 
 ## Nach dem (verzoegerten) Einfuegen aller Einheiten: Simulation starten. Reihenfolge = Sim-
@@ -146,7 +146,12 @@ func _setup_online(s: float) -> void:
 		if slot in MatchConfig.online_ai_slots:
 			# Diesen Platz spielt die KI (Entscheidungen nur auf dem Server, die Clients bekommen
 			# ihre Eingaben wie die jedes anderen Spielers).
-			var ai: Node = _spawn_ai(pos, own_x, target_x)
+			# Gegner-KI so stark wie offline; KI als Mitspieler eines Menschen normal.
+			var human_in_team: bool = false
+			for other in range(slot_count):
+				if other != slot and not (other in MatchConfig.online_ai_slots) and _team_for_slot(other) == team:
+					human_in_team = true
+			var ai: Node = _spawn_ai(pos, own_x, target_x, not human_in_team)
 			ai.name = "AI_%d" % slot
 			ai.unit_id = slot
 			ai.color = tint
