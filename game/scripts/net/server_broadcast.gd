@@ -1,38 +1,40 @@
 extends Node
 
-## Online-Netcode wie bei Haxball (Node bleibt aus RPC-Gruenden "ServerBroadcast" in Main.tscn,
-## gleicher Pfad auf Server und Client).
+## Online-Netcode (Node bleibt aus RPC-Gruenden "ServerBroadcast" in Main.tscn, gleicher Pfad auf
+## Server und Client).
 ##
-## Grundidee: Es werden NUR Eingaben verschickt. Jeder Rechner fuehrt dieselbe deterministische
-## Simulation (scripts/sim/sim.gd) aus und kommt damit zum selben Ergebnis.
+## Grundidee wie bei Haxball: Es werden NUR Eingaben verschickt. Jeder Rechner fuehrt dieselbe
+## deterministische Simulation (scripts/sim/sim.gd) aus und kommt damit zum selben Ergebnis.
 ##
-## SERVER (DEDICATED_SERVER) - wie der Haxball-Host
-##   - tickt die Simulation in Echtzeit (120/s).
-##   - eine Eingabe gilt ab dem naechsten Tick, nachdem sie angekommen ist.
-##   - schickt jeden Tick die tatsaechlich verwendeten Eingaben aller Spieler (+ Befehle wie
-##     Einfrieren/Anstoss) an alle Clients, ausserdem regelmaessig eine Pruefsumme.
+## SERVER (DEDICATED_SERVER)
+##   - tickt die Simulation in Echtzeit (120/s) und legt fest, welche Eingabe in welchem Tick gilt.
+##   - Clients schicken ihre Eingabe fuer einen bestimmten (kuenftigen) Tick. Kommt sie rechtzeitig,
+##     gilt sie genau dort, sonst im naechsten Tick.
+##   - schickt jeden Tick die verwendeten Eingaben aller Spieler (+ Befehle wie Einfrieren/Anstoss)
+##     an alle Clients, ausserdem regelmaessig Pruefsumme und den "Vorlauf" jedes Spielers.
 ##
-## CLIENT (ONLINE_CLIENT) - wie ein Haxball-Spieler
-##   - zeigt das Spiel so, wie es der Server bestaetigt hat, nur wenige Ticks weitergerechnet
-##     (ueberbrueckt Netz-Schwankungen). Dadurch laufen Gegner und Ball komplett ruckelfrei,
-##     es gibt keine grossen Korrekturen mehr.
-##   - die eigene Eingabe wird erst sichtbar, wenn sie vom Server zurueckkommt (wie bei Haxball:
-##     Verzoegerung = Ping). Nur so sehen alle exakt dasselbe Spiel.
+## CLIENT (ONLINE_CLIENT)
+##   - die eigene Eingabe gilt nach nur INPUT_DELAY Ticks (~17 ms) - fuehlt sich sofort an.
+##   - dafuer laeuft die Anzeige dem Server so weit voraus, dass diese Eingabe rechtzeitig dort
+##     ankommt; was die anderen in dieser kurzen Zeit tun, wird vorhergesagt (sie druecken weiter
+##     dieselbe Richtung) und bei Abweichung ab genau diesem Tick neu gerechnet (Rollback).
+##     Kleine Korrekturen werden weich ausgeblendet.
 ##   - Pruefsummen-Abweichung (sollte nie passieren) -> kompletter Zustand vom Server.
 
 const SEND_EVERY_TICKS: int = 1
 const CHECK_EVERY_TICKS: int = 60
 const STATUS_EVERY_TICKS: int = 30
-## Wie weit (Ticks) die Anzeige ueber den letzten bestaetigten Tick hinaus weiterrechnet.
-## Klein halten: deckt nur Netz-Schwankungen ab (Haxball: "extrapolation").
-const LEAD_TARGET: float = 3.0
+const MARGIN_EVERY_TICKS: int = 6
+## Eigene Eingabe gilt so viele Ticks nach dem Druecken (2 Ticks = 17 ms, kaum spuerbar). Je
+## kleiner, desto weiter muss vorhergesagt werden.
+const INPUT_DELAY: int = 2
+## Gewuenschter Puffer (Ticks), mit dem die eigene Eingabe VOR ihrem Tick beim Server ankommt.
+const MARGIN_TARGET: float = 3.0
 ## Weiter ohne Bestaetigung wird nicht gerechnet (z.B. bei Verbindungsaussetzer).
-const MAX_UNCONFIRMED_TICKS: int = 30
+const MAX_UNCONFIRMED_TICKS: int = 60
 ## Weiches Ausblenden kleiner Korrekturen (pro Sekunde) und ab wann stattdessen gesprungen wird.
 const SMOOTH_DECAY: float = 18.0
-const SMOOTH_MAX: float = 120.0
-## (Anzeige darf auch kurz HINTER dem letzten bestaetigten Tick sein - dann wird gar nichts
-## vorhergesagt; die Uhr holt sanft auf.)
+const SMOOTH_MAX: float = 160.0
 
 ## Befehle im Befehls-Feld jedes Tick-Vektors (letztes Element).
 const CMD_RESET: int = 1
@@ -55,19 +57,23 @@ var _server_tick: int = 0
 var _sticky: PackedInt64Array = PackedInt64Array()
 var _pending_ev: PackedInt64Array = PackedInt64Array()
 var _pending_cmd: int = 0
+var _future: Array = []          ## pro Slot: Tick -> Eingabe (rechtzeitig angekommen)
+var _margins: PackedInt64Array = PackedInt64Array()
 var _bundle: Array = []
 var _bundle_first: int = 0
 
 ## --- Client ---
 var _own_slot: int = -1
 var _C: int = -1                 ## letzter vom Server bestaetigter Tick
-var _present: int = -1           ## angezeigter Tick (= _C + ein paar Ticks)
+var _present: int = -1           ## angezeigter (vorausgerechneter) Tick
 var _states: Dictionary = {}     ## Tick -> Zustand NACH diesem Tick
 var _pred: Dictionary = {}       ## Tick -> fuer die Vorhersage benutzter Eingabe-Vektor
 var _conf: Dictionary = {}       ## Tick -> bestaetigter Eingabe-Vektor
+var _local: Dictionary = {}      ## Tick -> eigene Eingabe
 var _last_conf_vec: PackedInt64Array = PackedInt64Array()
-var _lead: float = LEAD_TARGET   ## geglaetteter Abstand Anzeige <-> Bestaetigung (Ticks)
-var _last_sent: int = 0
+var _margin: float = MARGIN_TARGET  ## geglaetteter Vorlauf der eigenen Eingaben beim Server (Ticks)
+var _clock_acc: float = 0.0
+var _last_sent: int = -1
 var _frame: int = 0
 var _offsets: Array = []         ## weiche Korrektur pro Einheit + Ball (letzter Eintrag)
 var _replay_frames: Array = []
@@ -104,6 +110,11 @@ func on_sim_ready(slot_count: int, own_slot: int) -> void:
 	_sticky.fill(0)
 	_pending_ev.resize(_slots)
 	_pending_ev.fill(0)
+	_margins.resize(_slots)
+	_margins.fill(0)
+	_future = []
+	for i in range(_slots):
+		_future.append({})
 	_last_conf_vec.resize(_slots + 1)
 	_last_conf_vec.fill(0)
 	_offsets = []
@@ -159,6 +170,12 @@ func _server_physics() -> void:
 	var vec := PackedInt64Array()
 	vec.resize(_slots + 1)
 	for s in range(_slots):
+		var fut: Dictionary = _future[s]
+		if fut.has(t):
+			var f: int = fut[t]
+			fut.erase(t)
+			_sticky[s] = f & Sim.IN_DIR_MASK
+			_pending_ev[s] |= f & EVENT_BITS
 		vec[s] = _sticky[s] | _pending_ev[s]
 		_pending_ev[s] = 0
 	vec[_slots] = _pending_cmd
@@ -173,14 +190,16 @@ func _server_physics() -> void:
 	if _bundle.size() >= SEND_EVERY_TICKS:
 		rpc("s_inputs", _bundle_first, _bundle)
 		_bundle = []
+	if t % MARGIN_EVERY_TICKS == 0:
+		rpc("s_margins", _margins)
 	if t % CHECK_EVERY_TICKS == 0:
 		rpc("s_check", t, sim.checksum())
 	if t % STATUS_EVERY_TICKS == 0 and _game_manager:
 		rpc("s_status", _game_manager.score_player, _game_manager.score_ai, _game_manager.match_time_remaining, _game_manager.match_phase, _game_manager.overtime_elapsed)
 
-## Client -> Server: neue Eingabe. Gilt ab dem naechsten Server-Tick (wie beim Haxball-Host).
+## Client -> Server: Eingabe fuer Tick `tick`. Rechtzeitig -> gilt genau dort, sonst sofort.
 @rpc("any_peer", "reliable", "call_remote")
-func c_input(inp: int) -> void:
+func c_input(tick: int, inp: int) -> void:
 	if not _is_server() or _slots == 0:
 		return
 	var auth: Node = get_tree().get_first_node_in_group("net_auth")
@@ -189,8 +208,15 @@ func c_input(inp: int) -> void:
 	var slot: int = auth.slot_of_peer.get(multiplayer.get_remote_sender_id(), -1)
 	if slot < 0 or slot >= _slots:
 		return
-	_sticky[slot] = inp & Sim.IN_DIR_MASK
-	_pending_ev[slot] |= inp & EVENT_BITS
+	inp &= Sim.IN_DIR_MASK | EVENT_BITS
+	_margins[slot] = tick - _server_tick
+	if tick > _server_tick:
+		var fut: Dictionary = _future[slot]
+		var prev: int = fut.get(tick, 0)
+		fut[tick] = (inp & Sim.IN_DIR_MASK) | ((prev | inp) & EVENT_BITS)
+	else:
+		_sticky[slot] = inp & Sim.IN_DIR_MASK
+		_pending_ev[slot] |= inp & EVENT_BITS
 
 ## Client -> Server: Pruefsumme passte nicht, bitte kompletten Zustand.
 @rpc("any_peer", "reliable", "call_remote")
@@ -219,32 +245,31 @@ func _reset_timeline(tick: int, state: PackedInt64Array) -> void:
 	_states = {tick: state.duplicate()}
 	_pred = {}
 	_conf = {}
+	_local = {}
 
 func _client_physics(delta: float) -> void:
 	_update_ping(delta)
 	if not _started:
 		return
 	_frame += 1
-	# Eigene Eingabe sofort an den Server (nur bei Aenderung bzw. Schuss/Annahme/Dash).
-	var me: Node = _own_unit()
-	if me and me.has_method("take_sim_input"):
-		var own: int = me.take_sim_input()
-		if (own & Sim.IN_DIR_MASK) != _last_sent or (own & EVENT_BITS) != 0:
-			rpc_id(1, "c_input", own)
-			_last_sent = own & Sim.IN_DIR_MASK
-	# Anzeige-Uhr: knapp vor dem zuletzt bestaetigten Tick halten.
-	# Toleranzbereich, damit die Uhr nur selten (und dann gleichmaessig) nachgestellt wird.
-	var steps: int = 1
-	if _lead > LEAD_TARGET + 3.0:
-		steps = 0 if _frame % 4 == 0 else 1
-	elif _lead < LEAD_TARGET - 3.0:
-		steps = 2 if _frame % 4 == 0 else 1
+	# Anzeige-Uhr: so weit voraus, dass die eigenen Eingaben knapp vor ihrem Tick beim Server sind.
+	# Sanft nachstellen (Uhr laeuft hoechstens ein paar Prozent schneller/langsamer), nur bei
+	# grossem Abstand (Start, Aussetzer) schnell.
+	var err: float = MARGIN_TARGET - _margin
+	var rate: float = 1.0
+	if absf(err) > 10.0:
+		rate = clampf(1.0 + err * 0.05, 0.5, 2.0)
+	elif absf(err) > 1.5:
+		rate = 1.0 + clampf(err * 0.015, -0.06, 0.06)
+	_clock_acc += rate
+	var steps: int = int(_clock_acc)
+	_clock_acc -= steps
 	if _present - _C >= MAX_UNCONFIRMED_TICKS:
 		steps = 0
 	for _i in range(steps):
 		_client_advance()
 	if _frame % 1200 == 0:
-		print("net: %d Korrekturen (Tiefe %.1f), Vorlauf %.1f, Ping %d ms" % [_stat_rb, float(_stat_depth) / maxi(1, _stat_rb), _lead, int(_rtt * 1000.0)])
+		print("net: %d Korrekturen (Tiefe %.1f), Puffer %.1f, voraus %d, Ping %d ms" % [_stat_rb, float(_stat_depth) / maxi(1, _stat_rb), _margin, _present - _C, int(_rtt * 1000.0)])
 		_stat_rb = 0
 		_stat_depth = 0
 	_sync_visuals(delta)
@@ -257,6 +282,16 @@ func _own_unit() -> Node:
 func _client_advance() -> void:
 	var sim: Sim = _runner.sim
 	var t: int = _present + 1
+	# Eigene Eingabe: gilt INPUT_DELAY Ticks spaeter, sofort an den Server (bei Aenderung,
+	# Schuss/Annahme/Dash und regelmaessig, damit der Server den Vorlauf melden kann).
+	var me: Node = _own_unit()
+	if me and me.has_method("take_sim_input"):
+		var own: int = me.take_sim_input()
+		var at: int = t + INPUT_DELAY
+		_local[at] = own
+		if (own & Sim.IN_DIR_MASK) != _last_sent or (own & EVENT_BITS) != 0 or at % MARGIN_EVERY_TICKS == 0:
+			rpc_id(1, "c_input", at, own)
+			_last_sent = own & Sim.IN_DIR_MASK
 	var vec: PackedInt64Array = _predicted_vec(t)
 	apply_cmd(sim, vec[_slots])
 	sim.step(vec.slice(0, _slots))
@@ -264,15 +299,18 @@ func _client_advance() -> void:
 	_states[t] = sim.state.duplicate()
 	_pred[t] = vec
 
-## Eingaben fuer einen Tick: bestaetigt, falls schon bekannt - sonst halten alle (auch man selbst)
-## ihre zuletzt bestaetigte Richtung (Aktionen wie Schuss werden nicht wiederholt), kein Befehl.
+## Eingaben fuer einen Tick: bestaetigt, falls schon bekannt - sonst die eigene wie gedrueckt und
+## die anderen wie zuletzt bestaetigt (nur Richtung - Schuss usw. wird nicht wiederholt), kein Befehl.
 func _predicted_vec(t: int) -> PackedInt64Array:
 	if _conf.has(t):
 		return _conf[t]
 	var vec := PackedInt64Array()
 	vec.resize(_slots + 1)
 	for s in range(_slots):
-		vec[s] = _last_conf_vec[s] & Sim.IN_DIR_MASK
+		if s == _own_slot and _local.has(t):
+			vec[s] = _local[t]
+		else:
+			vec[s] = _last_conf_vec[s] & Sim.IN_DIR_MASK
 	vec[_slots] = 0
 	return vec
 
@@ -284,7 +322,6 @@ func s_inputs(first_tick: int, vecs: Array) -> void:
 	var last_tick: int = first_tick + vecs.size() - 1
 	if last_tick <= _C:
 		return
-	_lead = lerpf(_lead, float(_present - last_tick), 0.02)
 	var mismatch: int = -1
 	for i in range(vecs.size()):
 		var t: int = first_tick + i
@@ -304,7 +341,7 @@ func s_inputs(first_tick: int, vecs: Array) -> void:
 	_C = last_tick
 	# Alte Daten wegraeumen (bestaetigt UND schon gerechnet = nie wieder gebraucht).
 	var keep_from: int = mini(_C, _present)
-	for d in [_pred, _conf]:
+	for d in [_pred, _conf, _local]:
 		for k in d.keys():
 			if k < keep_from:
 				d.erase(k)
@@ -388,9 +425,18 @@ func s_state(tick: int, state: PackedInt64Array) -> void:
 	if not _is_client():
 		return
 	var to: int = maxi(_present, tick)
+	var keep_local: Dictionary = _local
 	_reset_timeline(tick, state)
+	_local = keep_local
 	if to > tick:
 		_rollback(tick + 1, to)
+
+## Server -> Client: wie viele Ticks vor ihrem Tick die Eingaben jedes Spielers ankommen.
+@rpc("authority", "unreliable", "call_remote")
+func s_margins(margins: PackedInt64Array) -> void:
+	if not _is_client() or not _started or _own_slot < 0 or _own_slot >= margins.size():
+		return
+	_margin = lerpf(_margin, float(margins[_own_slot]), 0.1)
 
 @rpc("authority", "unreliable", "call_remote")
 func s_status(score_player: int, score_ai: int, time_remaining: float, phase: String, overtime_elapsed: float) -> void:
