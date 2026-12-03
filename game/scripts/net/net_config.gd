@@ -11,7 +11,7 @@ extends RefCounted
 const ONLINE_ENABLED: bool = true
 const USE_TLS_PROXY: bool = true
 ## Online-Server auf Railway (Projekt "dignitas", Settings -> Networking).
-const PUBLIC_HOST: String = "dignitas-production-02727ada.up.railway.app"
+const PUBLIC_HOST: String = "dignitas.up.railway.app"
 ## Nur fuer lokale Tests des Server-Containers (server/, Dockerfile): gleiche Proxy-Pfade wie
 ## im echten Betrieb, aber unverschluesselt (ws://), weil lokal kein TLS davor sitzt.
 const PROXY_WITHOUT_TLS: bool = false
