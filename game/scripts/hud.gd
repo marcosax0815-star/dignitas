@@ -154,28 +154,11 @@ func hide_recording_badge() -> void:
 	rec_indicator.visible = false
 	replay_frame.hide_frame()
 
-## Ueberspringen-Button im Look des Replay-Rahmens: schraeges Parallelogramm, dunkel mit heller
-## Kante, Orbitron-Schrift.
+## Ueberspringen-Button: Aussehen kommt aus dem gemeinsamen Theme (theme/main_theme.tres).
 func _style_skip_button() -> void:
 	replay_skip_button.text = "ÜBERSPRINGEN"
 	replay_skip_button.size = Vector2(250, 44)
-	replay_skip_button.add_theme_font_override("font", preload("res://fonts/Orbitron.ttf"))
-	replay_skip_button.add_theme_font_size_override("font_size", 17)
-	var states := {
-		"normal": Color(0.04, 0.05, 0.08, 0.9),
-		"hover": Color(0.16, 0.17, 0.22, 0.95),
-		"pressed": Color(0.3, 0.31, 0.36, 0.95),
-		"focus": Color(0.04, 0.05, 0.08, 0.9),
-	}
-	for state in states:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = states[state]
-		sb.border_color = Color(1, 1, 1, 0.9)
-		sb.set_border_width_all(2)
-		sb.skew = Vector2(0.35, 0.0)
-		sb.anti_aliasing = true
-		replay_skip_button.add_theme_stylebox_override(state, sb)
-	replay_skip_button.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	replay_skip_button.add_theme_font_size_override("font_size", 16)
 	if not MatchConfig.showcase:
 		_place_replay_controls()
 

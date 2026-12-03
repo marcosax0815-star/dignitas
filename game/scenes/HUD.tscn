@@ -101,7 +101,7 @@ offset_left = 1260.0
 offset_top = 835.0
 offset_right = 1580.0
 offset_bottom = 880.0
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 16
 text = "Wiederholung überspringen"
 
 [node name="MenuButton" type="Button" parent="."]
@@ -109,7 +109,7 @@ offset_left = 1480.0
 offset_top = 15.0
 offset_right = 1590.0
 offset_bottom = 55.0
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 16
 text = "Menü"
 
 [node name="LeaveMenuPanel" type="Panel" parent="."]
@@ -133,7 +133,7 @@ offset_left = 350.0
 offset_top = 320.0
 offset_right = 850.0
 offset_bottom = 420.0
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 26
 text = "Optionen"
 
 [node name="LeaveGameButton" type="Button" parent="LeaveMenuPanel"]
@@ -141,7 +141,7 @@ offset_left = 350.0
 offset_top = 460.0
 offset_right = 850.0
 offset_bottom = 560.0
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 26
 text = "Spiel verlassen"
 
 [node name="MenuBackButton" type="Button" parent="LeaveMenuPanel"]
@@ -149,7 +149,7 @@ offset_left = 350.0
 offset_top = 600.0
 offset_right = 850.0
 offset_bottom = 700.0
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 26
 text = "Zurück"
 
 [node name="OptionsPanel" type="Panel" parent="."]
@@ -173,7 +173,7 @@ offset_left = 350.0
 offset_top = 320.0
 offset_right = 850.0
 offset_bottom = 420.0
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 26
 text = "Steuerung"
 
 [node name="OptionsBackButton" type="Button" parent="OptionsPanel"]
@@ -181,7 +181,7 @@ offset_left = 350.0
 offset_top = 460.0
 offset_right = 850.0
 offset_bottom = 560.0
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 26
 text = "Zurück"
 
 [node name="ControlsPanel" type="Panel" parent="."]
@@ -213,7 +213,7 @@ offset_left = 350.0
 offset_top = 640.0
 offset_right = 850.0
 offset_bottom = 700.0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 24
 text = "Zurück"
 
 [node name="CountdownLabel" type="Label" parent="."]

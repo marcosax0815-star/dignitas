@@ -25,7 +25,7 @@ func _add_row(action: String) -> void:
 
 	var button := Button.new()
 	button.custom_minimum_size = Vector2(240, 48)
-	button.add_theme_font_size_override("font_size", 22)
+	button.add_theme_font_size_override("font_size", 17)
 	button.text = ControlsManager.get_binding_text(action)
 	button.pressed.connect(_on_rebind_pressed.bind(action, button))
 	row.add_child(button)

@@ -47,7 +47,7 @@ offset_left = 650.0
 offset_top = 460.0
 offset_right = 950.0
 offset_bottom = 520.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "Offline Spielen"
 
 [node name="MultiplayerButton" type="Button" parent="."]
@@ -56,7 +56,7 @@ offset_left = 650.0
 offset_top = 550.0
 offset_right = 950.0
 offset_bottom = 610.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "Multiplayer"
 
 [node name="OptionsButton" type="Button" parent="."]
@@ -65,7 +65,7 @@ offset_left = 650.0
 offset_top = 640.0
 offset_right = 950.0
 offset_bottom = 700.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "Optionen"
 
 [node name="MultiplayerModePanel" type="Control" parent="."]
@@ -87,7 +87,7 @@ offset_left = 550.0
 offset_top = 450.0
 offset_right = 780.0
 offset_bottom = 515.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "1 vs 1"
 
 [node name="Mp2v2Button" type="Button" parent="MultiplayerModePanel"]
@@ -95,7 +95,7 @@ offset_left = 820.0
 offset_top = 450.0
 offset_right = 1050.0
 offset_bottom = 515.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "2 vs 2"
 
 [node name="MpBackButton" type="Button" parent="MultiplayerModePanel"]
@@ -103,7 +103,7 @@ offset_left = 700.0
 offset_top = 600.0
 offset_right = 900.0
 offset_bottom = 655.0
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 18
 text = "Zurück"
 
 [node name="SearchingPanel" type="Panel" parent="."]
@@ -126,7 +126,7 @@ offset_left = 650.0
 offset_top = 500.0
 offset_right = 950.0
 offset_bottom = 560.0
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 18
 text = "Abbrechen"
 
 [node name="MatchmakingClient" type="Node" parent="."]
@@ -151,7 +151,7 @@ offset_left = 650.0
 offset_top = 410.0
 offset_right = 950.0
 offset_bottom = 470.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "Steuerung"
 
 [node name="OptionsBackButton" type="Button" parent="OptionsPanel"]
@@ -159,7 +159,7 @@ offset_left = 650.0
 offset_top = 500.0
 offset_right = 950.0
 offset_bottom = 560.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "Zurück"
 
 [node name="ControlsPanel" type="Panel" parent="."]
@@ -189,7 +189,7 @@ offset_left = 650.0
 offset_top = 700.0
 offset_right = 950.0
 offset_bottom = 760.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "Zurück"
 
 [node name="ModePanel" type="Control" parent="."]
@@ -213,7 +213,7 @@ offset_left = 415.0
 offset_top = 450.0
 offset_right = 645.0
 offset_bottom = 515.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "1 vs 1"
 
 [node name="Mode2v2Button" type="Button" parent="ModePanel"]
@@ -222,7 +222,7 @@ offset_left = 685.0
 offset_top = 450.0
 offset_right = 915.0
 offset_bottom = 515.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "2 vs 2"
 
 [node name="Mode3v3Button" type="Button" parent="ModePanel"]
@@ -231,7 +231,7 @@ offset_left = 955.0
 offset_top = 450.0
 offset_right = 1185.0
 offset_bottom = 515.0
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 23
 text = "3 vs 3"
 
 [node name="BackButton" type="Button" parent="ModePanel"]
@@ -240,5 +240,5 @@ offset_left = 700.0
 offset_top = 600.0
 offset_right = 900.0
 offset_bottom = 655.0
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 18
 text = "Zurück"
