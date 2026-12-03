@@ -25,11 +25,24 @@ var _layout_offset := Vector2.ZERO
 @onready var mp_1v1_button: Button = $MultiplayerModePanel/Mp1v1Button
 @onready var mp_2v2_button: Button = $MultiplayerModePanel/Mp2v2Button
 @onready var mp_back_button: Button = $MultiplayerModePanel/MpBackButton
+@onready var room_1v1_button: Button = $MultiplayerModePanel/Room1v1Button
+@onready var room_2v2_button: Button = $MultiplayerModePanel/Room2v2Button
 
 @onready var searching_panel: Panel = $SearchingPanel
 @onready var searching_label: Label = $SearchingPanel/SearchingLabel
 @onready var search_cancel_button: Button = $SearchingPanel/SearchCancelButton
 @onready var ai_fallback_label: Label = $SearchingPanel/AiFallbackLabel
+@onready var room_code_label: Label = $SearchingPanel/RoomCodeLabel
+@onready var room_link_edit: LineEdit = $SearchingPanel/RoomLinkEdit
+@onready var copy_link_button: Button = $SearchingPanel/CopyLinkButton
+@onready var start_room_button: Button = $SearchingPanel/StartRoomButton
+
+## Privater Raum: Code (leer = kein Raum) und Einladungslink.
+var _room_code: String = ""
+var _room_link: String = ""
+## Abbrechen-Button: normale Position (Suche) und weiter unten (Raum, unter Link/Buttons).
+const CANCEL_POS_SEARCH := Vector2(650, 500)
+const CANCEL_POS_ROOM := Vector2(650, 720)
 
 ## Link zum Dignitas-Discord (Button unten rechts auf der Startseite).
 const DISCORD_URL: String = "https://discord.gg/dmxEjAyRwW"
@@ -68,12 +81,19 @@ func _ready() -> void:
 	mp_1v1_button.pressed.connect(_on_mp_mode_selected.bind("1v1"))
 	mp_2v2_button.pressed.connect(_on_mp_mode_selected.bind("2v2"))
 	mp_back_button.pressed.connect(_on_mp_back_pressed)
+	room_1v1_button.pressed.connect(_on_create_room_pressed.bind("1v1"))
+	room_2v2_button.pressed.connect(_on_create_room_pressed.bind("2v2"))
+	copy_link_button.pressed.connect(_on_copy_link_pressed)
+	start_room_button.pressed.connect(func() -> void: matchmaking_client.start_room())
 	search_cancel_button.pressed.connect(_on_search_cancel_pressed)
+	_style_link_box()
 
 	matchmaking_client.search_status.connect(_on_search_status)
 	matchmaking_client.match_found.connect(_on_match_found)
 	matchmaking_client.search_failed.connect(_on_search_failed)
 	matchmaking_client.no_match.connect(_start_ai_fallback)
+	matchmaking_client.room_update.connect(_on_room_update)
+	matchmaking_client.room_starting.connect(_on_room_starting)
 
 	_relayout()
 	get_viewport().size_changed.connect(_relayout)
@@ -83,6 +103,14 @@ func _ready() -> void:
 	if not NetConfig.ONLINE_ENABLED:
 		multiplayer_button.disabled = true
 		multiplayer_button.text = "Multiplayer (bald)"
+		return
+
+	# Ueber einen Einladungslink geoeffnet (?room=CODE) -> direkt dem Raum beitreten
+	# (nur einmal pro Seitenaufruf, nicht nochmal nach dem Match).
+	var code: String = _room_code_from_url()
+	if not code.is_empty() and not MatchConfig.room_link_used:
+		MatchConfig.room_link_used = true
+		_join_room(code)
 
 func _relayout() -> void:
 	var visible_size: Vector2 = get_viewport_rect().size
@@ -187,6 +215,7 @@ func _on_mp_mode_selected(mode: String) -> void:
 	Analytics.event("Multiplayer-Suche", {"modus": mode})
 	MatchConfig.mode = mode
 	mp_mode_panel.visible = false
+	_set_room_ui(false)
 	searching_label.text = "Connecting..."
 	searching_panel.visible = true
 	_ai_fallback_left = AI_FALLBACK_SECONDS
@@ -237,7 +266,152 @@ func _on_search_cancel_pressed() -> void:
 	_update_ai_fallback_label()
 	matchmaking_client.cancel_search()
 	searching_panel.visible = false
+	_set_room_ui(false)
 	_show_front_buttons()
+
+# --- Private Raeume (Einladungslink) ---------------------------------------------------------
+
+func _on_create_room_pressed(mode: String) -> void:
+	Analytics.event("Raum erstellt", {"modus": mode})
+	MatchConfig.mode = mode
+	mp_mode_panel.visible = false
+	_hide_front_buttons()
+	_set_room_ui(true)
+	room_code_label.text = "ROOM"
+	searching_label.text = "Creating room..."
+	searching_panel.visible = true
+	matchmaking_client.create_room(mode)
+
+func _join_room(code: String) -> void:
+	Analytics.event("Raum beigetreten", {})
+	_hide_front_buttons()
+	mp_mode_panel.visible = false
+	_set_room_ui(true)
+	room_code_label.text = "ROOM  " + code
+	searching_label.text = "Joining room..."
+	copy_link_button.visible = false
+	room_link_edit.visible = false
+	searching_panel.visible = true
+	matchmaking_client.join_room(code)
+
+func _on_room_update(code: String, mode: String, players: int, needed: int, is_host: bool) -> void:
+	if not searching_panel.visible:
+		return
+	MatchConfig.mode = mode
+	_room_code = code
+	_room_link = _make_room_link(code)
+	_set_room_ui(true)
+	room_code_label.text = "ROOM  " + code
+	ai_fallback_label.text = ("1 vs 1" if mode == "1v1" else "2 vs 2") + "   |   %d / %d players" % [players, needed]
+	room_link_edit.text = _room_link
+	room_link_edit.visible = true
+	copy_link_button.visible = true
+	if players < 2:
+		searching_label.text = "Send the link to a friend"
+	elif is_host:
+		searching_label.text = "Waiting for more players..."
+	else:
+		searching_label.text = "Waiting for the host to start..."
+	# 2v2: der Host kann ab 2 Spielern starten, freie Plaetze spielt die KI.
+	start_room_button.visible = is_host and mode == "2v2" and players >= 2 and players < needed
+	if start_room_button.visible:
+		start_room_button.text = "Start now (%d AI)" % (needed - players)
+
+func _on_room_starting() -> void:
+	start_room_button.visible = false
+	copy_link_button.visible = false
+	room_link_edit.visible = false
+	ai_fallback_label.text = "1 vs 1" if MatchConfig.mode == "1v1" else "2 vs 2"
+	searching_label.text = "Starting match..."
+
+## Schaltet zwischen Such- und Raum-Ansicht im selben Panel um.
+func _set_room_ui(on: bool) -> void:
+	if not on:
+		_room_code = ""
+		_room_link = ""
+	room_code_label.visible = on
+	room_link_edit.visible = on and not _room_link.is_empty()
+	copy_link_button.visible = on and not _room_link.is_empty()
+	copy_link_button.text = "Copy Link"
+	start_room_button.visible = false
+	ai_fallback_label.text = ""
+	search_cancel_button.text = "Leave Room" if on else "Cancel"
+	search_cancel_button.position = (CANCEL_POS_ROOM if on else CANCEL_POS_SEARCH) + _layout_offset
+
+func _make_room_link(code: String) -> String:
+	if OS.has_feature("web"):
+		var base: Variant = JavaScriptBridge.eval("location.origin + location.pathname", true)
+		if base is String and not (base as String).is_empty():
+			return "%s?room=%s" % [base, code]
+	return "https://%s/?room=%s" % [NetConfig.PUBLIC_HOST, code]
+
+func _room_code_from_url() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var code: Variant = JavaScriptBridge.eval("(new URLSearchParams(location.search).get('room') || '')", true)
+	if code is String:
+		return (code as String).strip_edges().to_upper().left(8)
+	return ""
+
+## Link in die Zwischenablage. Im Browser ueber navigator.clipboard (mit Fallbacks); klappt
+## gar nichts, erscheint ein Fenster, aus dem man den Link selbst kopieren kann.
+func _on_copy_link_pressed() -> void:
+	if _room_link.is_empty():
+		return
+	if not OS.has_feature("web"):
+		DisplayServer.clipboard_set(_room_link)
+		_show_copied()
+		return
+	JavaScriptBridge.eval("""
+		(function(text) {
+			window.dgCopyResult = 0;
+			var done = function(r) { window.dgCopyResult = r; };
+			var legacy = function() {
+				try {
+					var ta = document.createElement('textarea');
+					ta.value = text; ta.setAttribute('readonly', '');
+					ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.opacity = '0';
+					document.body.appendChild(ta); ta.select();
+					var ok = document.execCommand('copy');
+					document.body.removeChild(ta);
+					var c = document.querySelector('canvas'); if (c) c.focus();
+					done(ok ? 1 : -1);
+				} catch (e) { done(-1); }
+			};
+			if (navigator.clipboard && window.isSecureContext) {
+				navigator.clipboard.writeText(text).then(function() { done(1); }, legacy);
+			} else { legacy(); }
+		})(%s);
+	""" % JSON.stringify(_room_link), true)
+	for i in range(30):
+		await get_tree().create_timer(0.05).timeout
+		var r: Variant = JavaScriptBridge.eval("window.dgCopyResult", true)
+		if r != null and int(r) != 0:
+			if int(r) == 1:
+				_show_copied()
+			else:
+				JavaScriptBridge.eval("window.prompt('Copy this link and send it to your friend:', %s)" % JSON.stringify(_room_link), true)
+			return
+
+func _show_copied() -> void:
+	copy_link_button.text = "Copied!"
+	await get_tree().create_timer(1.6).timeout
+	if is_inside_tree() and copy_link_button.text == "Copied!":
+		copy_link_button.text = "Copy Link"
+
+## Dunkles Feld mit duenner weisser Kante, passend zu den Buttons.
+func _style_link_box() -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.05, 0.08, 0.92)
+	sb.border_color = Color(1, 1, 1, 0.45)
+	sb.set_border_width_all(2)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	room_link_edit.add_theme_stylebox_override("normal", sb)
+	room_link_edit.add_theme_stylebox_override("read_only", sb)
+	room_link_edit.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	room_link_edit.add_theme_color_override("font_uneditable_color", Color(1, 1, 1, 0.85))
+	room_link_edit.select_all_on_focus = true
 
 func _on_search_failed(reason: String) -> void:
 	_search_active = false
@@ -250,6 +424,19 @@ func _on_search_failed(reason: String) -> void:
 		return
 	if reason == "version_server_old":
 		searching_label.text = "The server is updating.\nPlease try again in 1-2 minutes."
+		return
+	var room_errors := {
+		"room_not_found": "Room not found.\nMaybe the game already started.",
+		"room_full": "This room is already full.",
+		"room_expired": "The room expired.",
+		"connection_lost": "Connection lost.",
+	}
+	if room_errors.has(reason):
+		start_room_button.visible = false
+		copy_link_button.visible = false
+		room_link_edit.visible = false
+		searching_label.text = room_errors[reason]
+		search_cancel_button.text = "Back"
 		return
 	searching_label.text = "Search failed (%s). Try again?" % reason
 
@@ -266,6 +453,9 @@ func _on_match_found(host: String, port: int, slot: int, _team: String, token: S
 	MatchConfig.online_server_port = port
 	MatchConfig.online_slot = slot
 	MatchConfig.online_token = token
+	start_room_button.visible = false
+	copy_link_button.visible = false
+	room_link_edit.visible = false
 	searching_label.text = "Connecting to match server..."
 
 	var peer := WebSocketMultiplayerPeer.new()

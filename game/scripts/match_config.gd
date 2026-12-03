@@ -30,6 +30,8 @@ var online_slot: int = 0
 var online_token: String = ""
 ## Online: Slots, die von einer KI gespielt werden (z.B. 2v2 mit nur 2 Menschen -> [2, 3]).
 var online_ai_slots: Array = []
+## Einladungslink (?room=CODE) wurde schon benutzt - nach dem Match nicht nochmal beitreten.
+var room_link_used: bool = false
 
 ## Nur bei DEDICATED_SERVER gesetzt (von dedicated_server_bootstrap.gd aus den CLI-Argumenten):
 ## Slot-Index -> erwartetes Einmal-Token, das ein frisch verbundener Peer beim Authentifizieren

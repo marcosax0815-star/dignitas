@@ -36,6 +36,14 @@ var queue_2v2: Array = []
 var _port_pool := PortPool.new()
 ## Gespawnte, noch laufende Matches: {match_id, pid, port, mode, spawn_time, confirmed}.
 var _spawned_matches: Array = []
+## Private Raeume (Einladungslink): Code -> {mode, clients, created}. clients[0] ist der Host.
+var rooms: Dictionary = {}
+## Ohne leicht verwechselbare Zeichen (0/O, 1/I/L).
+const ROOM_CHARS: String = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+const ROOM_CODE_LENGTH: int = 4
+## Raum verfaellt, wenn er so lange nicht gestartet wurde.
+const ROOM_MAX_AGE: float = 1800.0
+var _room_ping_timer: float = 0.0
 
 ## Live-Zahlen fuer https://.../live (wird alle 2 s als JSON geschrieben, leer = aus).
 var stats_file: String = ""
@@ -80,6 +88,7 @@ func _poll() -> void:
 	_try_pair("1v1", queue_1v1, 2)
 	_try_pair("2v2", queue_2v2, 4)
 	_check_wait_timeouts()
+	_check_rooms()
 	_poll_spawned_matches()
 	_stats_timer += poll_interval
 	if _stats_timer >= 2.0:
@@ -115,6 +124,8 @@ func _write_stats() -> void:
 		"today_matches": _today_matches,
 		"today_players": _today_players,
 		"today_ai_matches": _today_ai_matches,
+		"rooms_open": rooms.size(),
+		"players_in_rooms": _players_in_rooms(),
 	}
 	var f := FileAccess.open(stats_file + ".tmp", FileAccess.WRITE)
 	if f == null:
@@ -200,6 +211,7 @@ func _poll_ws_clients() -> void:
 		if state == WebSocketPeer.STATE_CLOSED:
 			queue_1v1.erase(client)
 			queue_2v2.erase(client)
+			_leave_room(client)
 			_clients.remove_at(i)
 			continue
 		if state != WebSocketPeer.STATE_OPEN or client.get("done", false):
@@ -211,16 +223,10 @@ func _poll_ws_clients() -> void:
 
 func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 	var type: String = msg.get("type", "")
+	if type in ["find_match", "create_room", "join_room"] and not _version_ok(client, msg):
+		return
 	if type == "find_match":
-		# Nur gleiche Versionen zusammen spielen lassen (sonst rechnen Client und Server anders).
-		var version: int = int(msg.get("version", 0))
-		if version != NetVersion.VALUE:
-			var reason: String = "version_client_old" if version < NetVersion.VALUE else "version_server_old"
-			if version == 0:
-				# Ganz alte Version ohne Versions-Check zeigt den Text direkt an.
-				reason = "New version at " + public_host
-			_send(client.ws, {"type": "error", "reason": reason})
-			return
+		_leave_room(client)
 		var mode: String = msg.get("mode", "1v1")
 		client["uid"] = msg.get("player_uid", "anon")
 		var queue: Array = queue_2v2 if mode == "2v2" else queue_1v1
@@ -231,7 +237,127 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 	elif type == "cancel_search":
 		queue_1v1.erase(client)
 		queue_2v2.erase(client)
+		_leave_room(client)
 		_send(client.ws, {"type": "search_cancelled"})
+	elif type == "create_room":
+		_leave_queues_and_room(client)
+		var code: String = _new_room_code()
+		var mode2: String = "2v2" if msg.get("mode", "1v1") == "2v2" else "1v1"
+		rooms[code] = {"mode": mode2, "clients": [client], "created": Time.get_ticks_msec() / 1000.0}
+		client["room"] = code
+		print("matchmaking_server: Raum ", code, " (", mode2, ") erstellt")
+		_send_room_update(code)
+	elif type == "join_room":
+		var code2: String = str(msg.get("code", "")).strip_edges().to_upper()
+		if client.get("room", "") == code2 and rooms.has(code2):
+			_send_room_update(code2)
+			return
+		if not rooms.has(code2):
+			_send(client.ws, {"type": "error", "reason": "room_not_found"})
+			return
+		var room: Dictionary = rooms[code2]
+		if room.clients.size() >= _room_needed(room.mode):
+			_send(client.ws, {"type": "error", "reason": "room_full"})
+			return
+		_leave_queues_and_room(client)
+		room.clients.append(client)
+		client["room"] = code2
+		print("matchmaking_server: Raum ", code2, " ", room.clients.size(), "/", _room_needed(room.mode))
+		if room.clients.size() >= _room_needed(room.mode):
+			_start_room(code2)
+		else:
+			_send_room_update(code2)
+	elif type == "start_room":
+		# Nur der Host, und erst ab 2 Spielern (Rest fuellt die KI auf).
+		var code3: String = client.get("room", "")
+		if rooms.has(code3) and is_same(rooms[code3].clients[0], client) and rooms[code3].clients.size() >= 2:
+			_start_room(code3)
+
+## Nur gleiche Versionen zusammen spielen lassen (sonst rechnen Client und Server anders).
+func _version_ok(client: Dictionary, msg: Dictionary) -> bool:
+	var version: int = int(msg.get("version", 0))
+	if version == NetVersion.VALUE:
+		return true
+	var reason: String = "version_client_old" if version < NetVersion.VALUE else "version_server_old"
+	if version == 0:
+		# Ganz alte Version ohne Versions-Check zeigt den Text direkt an.
+		reason = "New version at " + public_host
+	_send(client.ws, {"type": "error", "reason": reason})
+	return false
+
+# --- Private Raeume -------------------------------------------------------------------------
+
+func _room_needed(mode: String) -> int:
+	return 4 if mode == "2v2" else 2
+
+func _new_room_code() -> String:
+	while true:
+		var code: String = ""
+		for i in range(ROOM_CODE_LENGTH):
+			code += ROOM_CHARS[randi() % ROOM_CHARS.length()]
+		if not rooms.has(code):
+			return code
+	return ""
+
+func _leave_queues_and_room(client: Dictionary) -> void:
+	queue_1v1.erase(client)
+	queue_2v2.erase(client)
+	_leave_room(client)
+
+## Spieler verlaesst seinen Raum (Abbrechen/Tab zu). Leerer Raum wird geloescht; ging der Host,
+## wird der naechste Spieler Host.
+func _leave_room(client: Dictionary) -> void:
+	var code: String = client.get("room", "")
+	client.erase("room")
+	if code.is_empty() or not rooms.has(code):
+		return
+	var room: Dictionary = rooms[code]
+	room.clients.erase(client)
+	if room.clients.is_empty():
+		rooms.erase(code)
+		print("matchmaking_server: Raum ", code, " geschlossen")
+	else:
+		_send_room_update(code)
+
+func _send_room_update(code: String) -> void:
+	var room: Dictionary = rooms[code]
+	for i in range(room.clients.size()):
+		_send(room.clients[i].ws, {
+			"type": "room_update", "code": code, "mode": room.mode,
+			"players": room.clients.size(), "needed": _room_needed(room.mode), "host": i == 0,
+		})
+
+func _start_room(code: String) -> void:
+	var room: Dictionary = rooms[code]
+	rooms.erase(code)
+	for c in room.clients:
+		c.erase("room")
+	print("matchmaking_server: Raum ", code, " startet mit ", room.clients.size(), " Spielern")
+	for c in room.clients:
+		_send(c.ws, {"type": "room_starting", "mode": room.mode})
+	_spawn_match(room.mode, room.clients)
+
+func _players_in_rooms() -> int:
+	var n: int = 0
+	for code in rooms:
+		n += rooms[code].clients.size()
+	return n
+
+## Alte Raeume aufraeumen und regelmaessig ein Lebenszeichen schicken (haelt die Verbindung
+## durch Proxys hindurch offen, waehrend man auf den Freund wartet).
+func _check_rooms() -> void:
+	var now: float = Time.get_ticks_msec() / 1000.0
+	for code in rooms.keys():
+		if now - float(rooms[code].created) > ROOM_MAX_AGE:
+			for c in rooms[code].clients:
+				c.erase("room")
+				_send(c.ws, {"type": "error", "reason": "room_expired"})
+			rooms.erase(code)
+	_room_ping_timer += poll_interval
+	if _room_ping_timer >= 20.0:
+		_room_ping_timer = 0.0
+		for code in rooms:
+			_send_room_update(code)
 
 func _send(ws: WebSocketPeer, data: Dictionary) -> void:
 	# Client kann sich inzwischen schon getrennt haben (z.B. Suche abgebrochen).
@@ -320,6 +446,7 @@ func _send_match_found(m: Dictionary) -> void:
 			"team": c.team,
 			"token": c.token,
 			"ai_slots": c.get("ai_slots", []),
+			"mode": m.mode,
 		})
 		# Nicht sofort erase()/close(): send_text() puffert nur, das eigentliche Rausschreiben
 		# passiert erst beim naechsten poll() in _poll_ws_clients() - der Client bleibt bewusst

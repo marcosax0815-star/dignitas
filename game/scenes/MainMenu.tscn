@@ -75,34 +75,69 @@ offset_bottom = 900.0
 
 [node name="MpModeLabel" type="Label" parent="MultiplayerModePanel"]
 offset_left = 0.0
-offset_top = 380.0
+offset_top = 290.0
 offset_right = 1600.0
-offset_bottom = 430.0
+offset_bottom = 340.0
 theme_override_font_sizes/font_size = 28
 horizontal_alignment = 1
-text = "Choose Mode"
+text = "Quick Match"
 
 [node name="Mp1v1Button" type="Button" parent="MultiplayerModePanel"]
 offset_left = 550.0
-offset_top = 450.0
+offset_top = 355.0
 offset_right = 780.0
-offset_bottom = 515.0
+offset_bottom = 420.0
 theme_override_font_sizes/font_size = 23
 text = "1 vs 1"
 
 [node name="Mp2v2Button" type="Button" parent="MultiplayerModePanel"]
 offset_left = 820.0
-offset_top = 450.0
+offset_top = 355.0
 offset_right = 1050.0
-offset_bottom = 515.0
+offset_bottom = 420.0
 theme_override_font_sizes/font_size = 23
 text = "2 vs 2"
 
+[node name="RoomModeLabel" type="Label" parent="MultiplayerModePanel"]
+offset_left = 0.0
+offset_top = 470.0
+offset_right = 1600.0
+offset_bottom = 520.0
+theme_override_font_sizes/font_size = 28
+horizontal_alignment = 1
+text = "Play with Friends"
+
+[node name="RoomHintLabel" type="Label" parent="MultiplayerModePanel"]
+offset_left = 0.0
+offset_top = 515.0
+offset_right = 1600.0
+offset_bottom = 545.0
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(1, 1, 1, 0.6)
+horizontal_alignment = 1
+text = "Create a room and send the link to your friends"
+
+[node name="Room1v1Button" type="Button" parent="MultiplayerModePanel"]
+offset_left = 550.0
+offset_top = 560.0
+offset_right = 780.0
+offset_bottom = 625.0
+theme_override_font_sizes/font_size = 21
+text = "1v1 Room"
+
+[node name="Room2v2Button" type="Button" parent="MultiplayerModePanel"]
+offset_left = 820.0
+offset_top = 560.0
+offset_right = 1050.0
+offset_bottom = 625.0
+theme_override_font_sizes/font_size = 21
+text = "2v2 Room"
+
 [node name="MpBackButton" type="Button" parent="MultiplayerModePanel"]
 offset_left = 700.0
-offset_top = 600.0
+offset_top = 690.0
 offset_right = 900.0
-offset_bottom = 655.0
+offset_bottom = 745.0
 theme_override_font_sizes/font_size = 18
 text = "Back"
 
@@ -140,6 +175,47 @@ offset_right = 950.0
 offset_bottom = 560.0
 theme_override_font_sizes/font_size = 18
 text = "Cancel"
+
+[node name="RoomCodeLabel" type="Label" parent="SearchingPanel"]
+visible = false
+offset_left = 0.0
+offset_top = 200.0
+offset_right = 1600.0
+offset_bottom = 280.0
+theme_override_fonts/font = SubResource("FontVariation_title")
+theme_override_font_sizes/font_size = 52
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "ROOM"
+
+[node name="RoomLinkEdit" type="LineEdit" parent="SearchingPanel"]
+visible = false
+offset_left = 450.0
+offset_top = 470.0
+offset_right = 1150.0
+offset_bottom = 520.0
+theme_override_font_sizes/font_size = 18
+alignment = 1
+editable = false
+text = ""
+
+[node name="CopyLinkButton" type="Button" parent="SearchingPanel"]
+visible = false
+offset_left = 610.0
+offset_top = 540.0
+offset_right = 990.0
+offset_bottom = 610.0
+theme_override_font_sizes/font_size = 22
+text = "Copy Link"
+
+[node name="StartRoomButton" type="Button" parent="SearchingPanel"]
+visible = false
+offset_left = 610.0
+offset_top = 630.0
+offset_right = 990.0
+offset_bottom = 690.0
+theme_override_font_sizes/font_size = 18
+text = "Start (AI fills up)"
 
 [node name="MatchmakingClient" type="Node" parent="."]
 script = ExtResource("5")

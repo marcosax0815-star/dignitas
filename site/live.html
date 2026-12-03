@@ -36,6 +36,7 @@
     <div class="card"><div class="label">Spielen gerade online</div><div class="num" id="playing">–</div><div class="hint">echte Spieler in Matches</div></div>
     <div class="card"><div class="label">Suchen gerade</div><div class="num" id="searching">–</div><div class="hint" id="searching_detail">&nbsp;</div></div>
     <div class="card"><div class="label">Laufende Matches</div><div class="num" id="matches">–</div><div class="hint" id="ai_detail">&nbsp;</div></div>
+    <div class="card"><div class="label">In privaten Räumen</div><div class="num" id="rooms">–</div><div class="hint" id="rooms_detail">&nbsp;</div></div>
   </div>
 
   <h2>Heute</h2>
@@ -60,6 +61,8 @@
       $('searching_detail').textContent = `1v1: ${d.searching_1v1} · 2v2: ${d.searching_2v2}`;
       $('matches').textContent = d.matches_running;
       $('ai_detail').textContent = d.ai_in_matches ? `${d.ai_in_matches} KI-Plätze aufgefüllt` : 'ohne KIs';
+      $('rooms').textContent = d.players_in_rooms ?? 0;
+      $('rooms_detail').textContent = `${d.rooms_open ?? 0} Räume warten auf Freunde`;
       $('t_matches').textContent = d.today_matches;
       $('t_ai').textContent = d.today_ai_matches ? `davon ${d.today_ai_matches} mit KI aufgefüllt` : ' ';
       $('t_players').textContent = d.today_players;
