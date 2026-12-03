@@ -9,11 +9,11 @@ extends BallUnit
 
 ## Dezenter Ring um den Spieler, der die Schuss-Reichweite zeigt (ab wo der Ball getroffen wird).
 @export var shoot_ring_color: Color = Color(0.7, 0.7, 0.7, 0.35)
-## Farbe, auf die der Ring kurz aufhellt, wenn man schiesst.
-@export var shoot_ring_flash_color: Color = Color(1.0, 1.0, 1.0, 0.9)
+## Farbe, in der die Figur (und der Ring) beim Schiessen kurz aufleuchtet.
+@export var shoot_ring_flash_color: Color = Color(0.0, 0.0, 0.0, 1.0)
 @export var shoot_ring_width: float = 6.0
 ## Wie lange das Aufleuchten beim Schuss dauert, bevor es wieder zum dezenten Grau abklingt.
-@export var shoot_ring_flash_duration: float = 0.15
+@export var shoot_ring_flash_duration: float = 0.2
 
 ## true = diese Figur wird von diesem Rechner aus gesteuert (offline der Mensch, online die
 ## eigene Figur). Fremde Online-Spieler sind reine Anzeige.
@@ -65,7 +65,9 @@ func flash_shoot_ring() -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	super._draw()
-	var t: float = shoot_flash_timer / shoot_ring_flash_duration if shoot_ring_flash_duration > 0.0 else 0.0
-	var ring_color: Color = shoot_ring_color.lerp(shoot_ring_flash_color, clampf(t, 0.0, 1.0))
+	var t: float = clampf(shoot_flash_timer / shoot_ring_flash_duration, 0.0, 1.0) if shoot_ring_flash_duration > 0.0 else 0.0
+	# Beim Schuss leuchtet die ganze Figur kurz schwarz auf (Rand bleibt hell, damit man sie sieht).
+	draw_circle(Vector2.ZERO, radius, color.lerp(shoot_ring_flash_color, t * 0.9), true, -1.0, true)
+	var ring_color: Color = shoot_ring_color.lerp(shoot_ring_flash_color, t)
 	draw_arc(Vector2.ZERO, radius, 0, TAU, 48, ring_color, shoot_ring_width, true)
+	draw_arc(Vector2.ZERO, radius - outline_width / 2.0, 0, TAU, 48, outline_color, outline_width, true)
