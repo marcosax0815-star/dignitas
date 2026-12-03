@@ -88,11 +88,15 @@ func _start_overtime() -> void:
 		hud.show_banner("VERLÄNGERUNG!")
 	_net_event("banner", ["VERLÄNGERUNG!"])
 	await get_tree().create_timer(2.0).timeout
+	if match_phase == "finished":
+		return
 	if hud and hud.has_method("hide_banner"):
 		hud.hide_banner()
 	_net_event("hide_banner")
 	reset_round()
 	await run_countdown()
+	if match_phase == "finished":
+		return
 	freeze_all(false)
 	round_transitioning = false
 
@@ -106,7 +110,23 @@ func _net_event(event_name: String, args: Array = []) -> void:
 		broadcast.rpc("net_event", event_name, args)
 
 func _on_leave_game_requested() -> void:
+	# Online: Verbindung sauber trennen, damit der Server es sofort merkt (Gegner gewinnt).
+	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT and multiplayer.multiplayer_peer:
+		multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = null
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+
+## Nur Server: ein Spieler hat das Match verlassen -> sein Team verliert sofort.
+func forfeit(leaver_slot: int, leaver_team_is_left: bool) -> void:
+	if match_phase == "finished":
+		return
+	round_transitioning = true
+	freeze_all(true)
+	if hud and hud.has_method("hide_countdown"):
+		hud.hide_countdown()
+	_net_event("countdown_end")
+	_net_event("player_left", [leaver_slot])
+	_finish_match(not leaver_team_is_left)
 
 func on_goal_scored(scoring_player: String) -> void:
 	if round_transitioning or match_phase == "finished":
@@ -131,8 +151,12 @@ func start_round_reset() -> void:
 	if post_goal_pause > 0.0:
 		await get_tree().create_timer(post_goal_pause).timeout
 
+	if match_phase == "finished":
+		return
 	freeze_all(true)
 	await play_replay(replay_frames)
+	if match_phase == "finished":
+		return
 
 	# In der Verlaengerung entscheidet dieses (gerade gefeierte) Tor sofort das Match - kein
 	# Ruecksetzen/Countdown mehr, es geht nicht weiter.
@@ -142,6 +166,8 @@ func start_round_reset() -> void:
 
 	reset_round()
 	await run_countdown()
+	if match_phase == "finished":
+		return
 	freeze_all(false)
 	round_transitioning = false
 
@@ -219,10 +245,14 @@ func _spawn_replay_goal_effect() -> void:
 
 func run_countdown() -> void:
 	for i in [3, 2, 1]:
+		if match_phase == "finished":
+			return
 		if hud and hud.has_method("show_countdown"):
 			hud.show_countdown(str(i))
 		_net_event("countdown", [str(i)])
 		await get_tree().create_timer(1.0).timeout
+	if match_phase == "finished":
+		return
 	if hud and hud.has_method("hide_countdown"):
 		hud.hide_countdown()
 	_net_event("countdown_end")

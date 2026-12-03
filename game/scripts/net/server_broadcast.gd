@@ -78,6 +78,9 @@ var _frame: int = 0
 var _offsets: Array = []         ## weiche Korrektur pro Einheit + Ball (letzter Eintrag)
 var _replay_frames: Array = []
 var _early_start: Array = []
+var _left_slot: int = -1         ## wer das Match verlassen hat (fuer die Ergebnis-Anzeige)
+var _server_alive_time: float = 0.0
+var _finished_time: float = -1.0
 ## Statistik fuer die Browser-Konsole (alle 10 s).
 var _stat_rb: int = 0
 var _stat_depth: int = 0
@@ -128,6 +131,9 @@ func on_sim_ready(slot_count: int, own_slot: int) -> void:
 	if _is_server():
 		# Server: Hauptschleife begrenzen (sonst 100 % CPU), aber oft genug fuers Netz.
 		Engine.max_fps = 240
+		var auth: Node = get_tree().get_first_node_in_group("net_auth")
+		if auth and not auth.slot_disconnected.is_connected(_on_slot_disconnected):
+			auth.slot_disconnected.connect(_on_slot_disconnected)
 	# Startsignal kam schon an, bevor die Szene fertig war -> jetzt anwenden.
 	if _early_start.size() == 2:
 		s_start(_early_start[0], _early_start[1])
@@ -161,7 +167,31 @@ func _physics_process(delta: float) -> void:
 func queue_cmd(cmd: int) -> void:
 	_pending_cmd |= cmd
 
+## Server: Spieler weg -> sein Team verliert. Sind alle weg, beendet sich der Match-Prozess.
+func _on_slot_disconnected(slot: int) -> void:
+	if _game_manager and _game_manager.has_method("forfeit"):
+		var left_team: bool = slot < (2 if MatchConfig.mode == "2v2" else 1)
+		_game_manager.forfeit(slot, left_team)
+	var auth: Node = get_tree().get_first_node_in_group("net_auth")
+	if auth == null or auth.peer_of_slot.is_empty():
+		print("net: alle Spieler weg, Match-Server beendet sich")
+		get_tree().create_timer(1.0).timeout.connect(get_tree().quit)
+
+## Server: Aufraeumen, falls Spieler nie kommen oder nach Spielende einfach bleiben.
+func _server_housekeeping(delta: float) -> void:
+	_server_alive_time += delta
+	if not _started and _server_alive_time > 60.0:
+		print("net: Spieler sind nicht rechtzeitig gekommen, Match-Server beendet sich")
+		get_tree().quit()
+	if _game_manager and _game_manager.match_phase == "finished":
+		if _finished_time < 0.0:
+			_finished_time = _server_alive_time
+		elif _server_alive_time - _finished_time > 120.0:
+			print("net: Match seit 2 Minuten vorbei, Match-Server beendet sich")
+			get_tree().quit()
+
 func _server_physics() -> void:
+	_server_housekeeping(1.0 / Sim.TICK_RATE)
 	if not _started:
 		var auth: Node = get_tree().get_first_node_in_group("net_auth")
 		if auth == null or auth.peer_of_slot.size() < _slots:
@@ -504,13 +534,22 @@ func net_event(event_name: String, args: Array) -> void:
 		"hide_banner":
 			if hud:
 				hud.hide_banner()
+		"player_left":
+			_left_slot = args[0]
 		"result":
 			var left_won: bool = args[0]
 			if hud:
 				hud.show_match_result(left_won == _i_am_left())
+				if _left_slot >= 0 and _left_slot != MatchConfig.online_slot:
+					var mate: bool = _team_of(_left_slot) == _team_of(MatchConfig.online_slot)
+					var who: String = "MITSPIELER" if mate else "GEGNER"
+					hud.show_banner("%s HAT VERLASSEN\n%s" % [who, hud.match_result_label.text])
 
 func _i_am_left() -> bool:
-	return MatchConfig.online_slot < (2 if MatchConfig.mode == "2v2" else 1)
+	return _team_of(MatchConfig.online_slot) == 0
+
+func _team_of(slot: int) -> int:
+	return 0 if slot < (2 if MatchConfig.mode == "2v2" else 1) else 1
 
 ## =============================== Ping ========================================================
 

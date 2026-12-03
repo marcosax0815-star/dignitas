@@ -117,7 +117,8 @@ func set_match_overtime_elapsed(seconds: float) -> void:
 
 func show_match_result(player_won: bool) -> void:
 	var winner: String = scoreboard.left_label if player_won else scoreboard.right_label
-	show_banner("%s GEWINNT!" % winner)
+	# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes (v.a. nach "1") kaum sichtbar.
+	show_banner("%s  GEWINNT!" % winner)
 
 ## Fuer grosse Ankuendigungstexte in der Dignitas-Schriftart (Orbitron) - z.B. "VERLÄNGERUNG!".
 ## Anders als show_countdown() (die nur fuer einzelne, riesige Ziffern gedacht ist und laengere

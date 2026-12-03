@@ -11,6 +11,9 @@ extends Node
 
 const AUTH_TIMEOUT: float = 5.0
 
+## Server: ein angemeldeter Spieler hat das Match verlassen (Tab zu, "Spiel verlassen", ...).
+signal slot_disconnected(slot: int)
+
 ## Nur Server, beide Richtungen gepflegt fuer O(1)-Lookup je nachdem was gerade gebraucht wird.
 var slot_of_peer: Dictionary = {}
 var peer_of_slot: Dictionary = {}
@@ -30,7 +33,11 @@ func _on_peer_connected(id: int) -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	if slot_of_peer.has(id):
-		peer_of_slot.erase(slot_of_peer[id])
+		var slot: int = slot_of_peer[id]
+		peer_of_slot.erase(slot)
+		slot_of_peer.erase(id)
+		print("net_auth: Slot ", slot, " hat das Match verlassen")
+		slot_disconnected.emit(slot)
 	slot_of_peer.erase(id)
 	_pending_since.erase(id)
 
