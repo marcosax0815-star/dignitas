@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/Football.tscn" id="3"]
@@ -14,6 +14,7 @@
 [ext_resource type="Script" path="res://scripts/net/net_auth.gd" id="13"]
 [ext_resource type="Script" path="res://scripts/net/server_broadcast.gd" id="14"]
 [ext_resource type="Script" path="res://scripts/sim/sim_runner.gd" id="15"]
+[ext_resource type="Script" path="res://scripts/backdrop.gd" id="16"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_horizontal"]
 size = Vector2(2656, 32)
@@ -39,6 +40,9 @@ friction = 0.2
 bounce = 0.0
 
 [node name="Main" type="Node2D"]
+
+[node name="Backdrop" type="Node2D" parent="."]
+script = ExtResource("16")
 
 [node name="ArenaScaler" type="Node" parent="."]
 script = ExtResource("12")
