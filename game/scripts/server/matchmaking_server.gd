@@ -134,7 +134,11 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 		# Nur gleiche Versionen zusammen spielen lassen (sonst rechnen Client und Server anders).
 		var version: int = int(msg.get("version", 0))
 		if version != NetVersion.VALUE:
-			_send(client.ws, {"type": "error", "reason": "version_client_old" if version < NetVersion.VALUE else "version_server_old"})
+			var reason: String = "version_client_old" if version < NetVersion.VALUE else "version_server_old"
+			if version == 0:
+				# Ganz alte Version ohne Versions-Check zeigt den Text direkt an.
+				reason = "Neue Version auf " + public_host
+			_send(client.ws, {"type": "error", "reason": reason})
 			return
 		var mode: String = msg.get("mode", "1v1")
 		client["uid"] = msg.get("player_uid", "anon")

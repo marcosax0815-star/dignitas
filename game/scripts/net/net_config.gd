@@ -21,10 +21,19 @@ const PROXY_WITHOUT_TLS: bool = false
 ## "match_alive"-Rueckkanal von Match-Server-Prozessen genutzt wird und nie den Browser sieht.
 const MATCHMAKING_WS_PORT: int = 7778
 
+## Wird das Spiel direkt vom Railway-Server ausgeliefert, liegt der Server unter derselben
+## Adresse wie die Seite (funktioniert dann auch nach einer Umbenennung der Railway-Domain).
+static func server_host() -> String:
+	if OS.has_feature("web"):
+		var page_host: Variant = JavaScriptBridge.eval("location.host", true)
+		if page_host is String and (page_host as String).ends_with(".up.railway.app"):
+			return page_host
+	return PUBLIC_HOST
+
 ## URL, mit der matchmaking_client.gd sich zum Matchmaking-Server verbindet.
 static func matchmaking_url() -> String:
 	if USE_TLS_PROXY:
-		return "wss://%s/ws/matchmaking" % PUBLIC_HOST
+		return "wss://%s/ws/matchmaking" % server_host()
 	if PROXY_WITHOUT_TLS:
 		return "ws://%s/ws/matchmaking" % PUBLIC_HOST
 	return "ws://%s:%d" % [PUBLIC_HOST, MATCHMAKING_WS_PORT]
@@ -36,7 +45,7 @@ static func match_server_url(host: String, port: int) -> String:
 	# Hinter dem Proxy laufen Matchmaking und Match-Server unter derselben oeffentlichen
 	# Adresse - die vom Server gemeldete Adresse wird dann nicht gebraucht.
 	if USE_TLS_PROXY:
-		return "wss://%s/match/%d/" % [PUBLIC_HOST, port]
+		return "wss://%s/match/%d/" % [server_host(), port]
 	if PROXY_WITHOUT_TLS:
 		return "ws://%s/match/%d/" % [host, port]
 	return "ws://%s:%d" % [host, port]
