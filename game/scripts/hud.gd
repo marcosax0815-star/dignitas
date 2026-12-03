@@ -54,13 +54,13 @@ func _ready() -> void:
 	controls_button.pressed.connect(_on_controls_button_pressed)
 	controls_back_button.pressed.connect(_show_panel.bind(options_panel))
 
-## Enter/Numpad-Enter öffnet (und schließt, bei erneutem Drücken) das Menü - fest verdrahtet
+## Enter/Numpad-Enter/Esc öffnet (und schließt, bei erneutem Drücken) das Menü - fest verdrahtet
 ## statt über ControlsManager, da es kein Gameplay-, sondern ein Menü-Shortcut ist. Zählt
 ## als "unhandled", damit ein aktives Rebind im Steuerung-Panel (das die Taste selbst zuerst
 ## per _input() abfängt) Vorrang hat.
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_ENTER or event.physical_keycode == KEY_KP_ENTER:
+		if event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
 			_on_menu_button_pressed()
 
 ## Tab zeigt Tore/Vorlagen/Paraden/Ping, solange sie gehalten wird - bewusst in _input() statt
