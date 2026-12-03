@@ -37,23 +37,27 @@ func _ready() -> void:
 func _in_replay() -> bool:
 	return _replay != null and _replay.has_method("is_showing") and _replay.is_showing()
 
-func _process(delta: float) -> void:
-	# Rein grafisch: solange die Schuss-Taste gehalten wird, bleibt der Ring grau.
-	if is_local_human and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _in_replay():
-		if shoot_flash_timer < shoot_ring_flash_duration:
-			shoot_flash_timer = shoot_ring_flash_duration
-			queue_redraw()
-	elif shoot_flash_timer > 0.0:
-		shoot_flash_timer = maxf(0.0, shoot_flash_timer - delta)
+## Rein grafisch: dicker weisser Ring genau solange die Schuss-Taste gedrueckt ist.
+var _ring_on: bool = false
+
+func _set_ring(on: bool) -> void:
+	if _ring_on != on:
+		_ring_on = on
 		queue_redraw()
+
+func _process(_delta: float) -> void:
+	# Absicherung (z.B. Maus ausserhalb des Fensters losgelassen, Wiederholung startet).
+	if _ring_on and (_in_replay() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+		_set_ring(false)
 
 func _input(event: InputEvent) -> void:
 	if not is_local_human:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		_pending_actions |= Sim.IN_SHOOT
-		if not _in_replay():
-			flash_shoot_ring()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_pending_actions |= Sim.IN_SHOOT
+		# Sofort an/aus - ohne Verzoegerung oder Ausblenden.
+		_set_ring(event.pressed and not _in_replay())
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_pending_actions |= Sim.IN_TRAP
 	elif event is InputEventKey and event.physical_keycode == KEY_SPACE and event.pressed and not event.echo:
@@ -91,7 +95,7 @@ func _draw() -> void:
 	# Eigene Figur: schwarz mit duennem weissen Rand; beim Schiessen (und solange gehalten)
 	# erscheint sofort der dicke weisse Rand - ohne Ein-/Ausblenden.
 	draw_circle(Vector2.ZERO, radius, color, true, -1.0, true)
-	if shoot_flash_timer > 0.0:
+	if _ring_on:
 		draw_arc(Vector2.ZERO, radius - outline_width / 2.0, 0, TAU, 48, shoot_ring_flash_color, outline_width, true)
 	else:
 		draw_arc(Vector2.ZERO, radius - own_ring_width / 2.0, 0, TAU, 48, shoot_ring_flash_color, own_ring_width, true)
