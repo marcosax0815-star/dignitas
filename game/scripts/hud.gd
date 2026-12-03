@@ -29,12 +29,19 @@ signal leave_game_requested
 ## Replay-Elemente unten. Ball-/Dash-Anzeige und Statistik richten sich schon selbst aus.
 const DESIGN_SIZE := Vector2(1600, 900)
 var _design_positions: Dictionary = {}
+## Menue-Ebenen mit grauem Hintergrund: Flaeche deckt das ganze Fenster ab, Inhalt bleibt mittig.
+const FULLSCREEN_PANELS := ["LeaveMenuPanel", "OptionsPanel", "ControlsPanel"]
+var _panel_child_positions: Dictionary = {}
 
 func _ready() -> void:
 	if not MatchConfig.showcase:
 		for n in get_children():
 			if n is Control or n is Node2D:
 				_design_positions[n] = n.position
+			if n.name in FULLSCREEN_PANELS:
+				for c in n.get_children():
+					if c is Control:
+						_panel_child_positions[c] = n.position + c.position
 		_relayout()
 		get_viewport().size_changed.connect(_relayout)
 	match_result_label.visible = false
@@ -174,6 +181,13 @@ func _relayout() -> void:
 	var half: Vector2 = (extra / 2.0).round()
 	for n in _design_positions:
 		var p: Vector2 = _design_positions[n]
+		if n.name in FULLSCREEN_PANELS:
+			n.position = Vector2.ZERO
+			n.size = get_viewport().get_visible_rect().size
+			for c in n.get_children():
+				if _panel_child_positions.has(c):
+					c.position = _panel_child_positions[c] + half
+			continue
 		match n.name:
 			"Scoreboard", "MatchTimer":
 				n.position = p + Vector2(half.x, 0.0)
