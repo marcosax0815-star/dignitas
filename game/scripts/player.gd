@@ -13,6 +13,8 @@ extends BallUnit
 ## Punkte-Hintergrund ab).
 @export var shoot_ring_flash_color: Color = Color(1.0, 1.0, 1.0, 1.0)
 @export var shoot_ring_width: float = 4.0
+## Duenner weisser Rand, der immer um die eigene Figur liegt.
+@export var own_ring_width: float = 1.5
 ## Wie lange das Aufleuchten beim Schuss dauert, bevor es wieder zum dezenten Grau abklingt.
 @export var shoot_ring_flash_duration: float = 0.15
 
@@ -86,11 +88,10 @@ func _draw() -> void:
 	if not is_local_human:
 		super._draw()
 		return
-	# Eigene Figur: komplett schwarz; beim Schiessen (und solange gehalten) erscheint der weisse
-	# Rand - derselbe Kreis wie bei den Gegnern.
+	# Eigene Figur: schwarz mit duennem weissen Rand; beim Schiessen (und solange gehalten)
+	# erscheint sofort der dicke weisse Rand - ohne Ein-/Ausblenden.
 	draw_circle(Vector2.ZERO, radius, color, true, -1.0, true)
-	var t: float = clampf(shoot_flash_timer / shoot_ring_flash_duration, 0.0, 1.0) if shoot_ring_flash_duration > 0.0 else 0.0
-	if t > 0.0:
-		var ring: Color = shoot_ring_flash_color
-		ring.a *= t
-		draw_arc(Vector2.ZERO, radius - outline_width / 2.0, 0, TAU, 48, ring, outline_width, true)
+	if shoot_flash_timer > 0.0:
+		draw_arc(Vector2.ZERO, radius - outline_width / 2.0, 0, TAU, 48, shoot_ring_flash_color, outline_width, true)
+	else:
+		draw_arc(Vector2.ZERO, radius - own_ring_width / 2.0, 0, TAU, 48, shoot_ring_flash_color, own_ring_width, true)
