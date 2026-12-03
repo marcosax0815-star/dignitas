@@ -25,8 +25,23 @@ var shoot_flash_timer: float = 0.0
 ## Seit dem letzten Tick gedrueckte Aktionen (Sim.IN_SHOOT/IN_TRAP/IN_DASH).
 var _pending_actions: int = 0
 
+var _replay: Node = null
+
+func _ready() -> void:
+	super._ready()
+	_replay = get_node_or_null("../ReplayController")
+
+## Waehrend der Wiederholung (inkl. Standbild am Ende) kein Aufleuchten.
+func _in_replay() -> bool:
+	return _replay != null and _replay.has_method("is_showing") and _replay.is_showing()
+
 func _process(delta: float) -> void:
-	if shoot_flash_timer > 0.0:
+	# Rein grafisch: solange die Schuss-Taste gehalten wird, bleibt der Ring grau.
+	if is_local_human and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _in_replay():
+		if shoot_flash_timer < shoot_ring_flash_duration:
+			shoot_flash_timer = shoot_ring_flash_duration
+			queue_redraw()
+	elif shoot_flash_timer > 0.0:
 		shoot_flash_timer = maxf(0.0, shoot_flash_timer - delta)
 		queue_redraw()
 
@@ -35,7 +50,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		_pending_actions |= Sim.IN_SHOOT
-		flash_shoot_ring()
+		if not _in_replay():
+			flash_shoot_ring()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_pending_actions |= Sim.IN_TRAP
 	elif event is InputEventKey and event.physical_keycode == KEY_SPACE and event.pressed and not event.echo:
