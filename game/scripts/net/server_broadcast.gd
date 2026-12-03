@@ -485,7 +485,10 @@ func net_event(event_name: String, args: Array) -> void:
 			elif hud:
 				hud.show_recording_badge()
 		"replay_end":
-			pass
+			# Ohne eigene Aufzeichnung lief keine Wiedergabe - dann Rahmen/REC hier ausblenden.
+			var rc_end: Node = _runner._replay_controller
+			if hud and not (rc_end and rc_end.get("_playing")):
+				hud.hide_recording_badge()
 		"countdown":
 			var rc: Node = _runner._replay_controller
 			if rc and rc.get("_playing"):

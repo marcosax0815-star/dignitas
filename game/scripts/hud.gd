@@ -10,6 +10,7 @@ signal leave_game_requested
 @onready var charge_bar: ProgressBar = $ChargeBar
 @onready var replay_skip_button: Button = $ReplaySkipButton
 @onready var rec_indicator: Control = $RecIndicator
+@onready var replay_frame: Node2D = $ReplayFrame
 @onready var dash_indicator: Node2D = $DashIndicator
 @onready var menu_button: Button = $MenuButton
 @onready var leave_menu_panel: Panel = $LeaveMenuPanel
@@ -38,6 +39,7 @@ func _ready() -> void:
 		get_viewport().size_changed.connect(_relayout)
 	match_result_label.visible = false
 	replay_skip_button.visible = false
+	_style_skip_button()
 	replay_skip_button.pressed.connect(func() -> void: replay_skip_requested.emit())
 
 	leave_menu_panel.visible = false
@@ -146,9 +148,36 @@ func hide_replay_skip() -> void:
 
 func show_recording_badge() -> void:
 	rec_indicator.visible = true
+	replay_frame.show_frame()
 
 func hide_recording_badge() -> void:
 	rec_indicator.visible = false
+	replay_frame.hide_frame()
+
+## Ueberspringen-Button im Look des Replay-Rahmens: schraeges Parallelogramm, dunkel mit heller
+## Kante, Orbitron-Schrift.
+func _style_skip_button() -> void:
+	replay_skip_button.text = "ÜBERSPRINGEN"
+	replay_skip_button.size = Vector2(250, 44)
+	replay_skip_button.add_theme_font_override("font", preload("res://fonts/Orbitron.ttf"))
+	replay_skip_button.add_theme_font_size_override("font_size", 17)
+	var states := {
+		"normal": Color(0.04, 0.05, 0.08, 0.9),
+		"hover": Color(0.16, 0.17, 0.22, 0.95),
+		"pressed": Color(0.3, 0.31, 0.36, 0.95),
+		"focus": Color(0.04, 0.05, 0.08, 0.9),
+	}
+	for state in states:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = states[state]
+		sb.border_color = Color(1, 1, 1, 0.9)
+		sb.set_border_width_all(2)
+		sb.skew = Vector2(0.35, 0.0)
+		sb.anti_aliasing = true
+		replay_skip_button.add_theme_stylebox_override(state, sb)
+	replay_skip_button.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	if not MatchConfig.showcase:
+		_place_replay_controls()
 
 func hide_dash_indicator() -> void:
 	dash_indicator.visible = false
@@ -166,13 +195,18 @@ func _relayout() -> void:
 				n.position = p + Vector2(half.x, 0.0)
 			"MenuButton":
 				n.position = p + Vector2(extra.x, 0.0)
-			"ReplaySkipButton":
-				n.position = p + extra
-			"RecIndicator":
-				n.position = p + Vector2(0.0, extra.y)
+			"ReplaySkipButton", "RecIndicator":
+				_place_replay_controls()
 			"ChargeBar":
 				n.position = p + Vector2(half.x, extra.y)
-			"BallIndicator", "DashIndicator", "StatsOverlay":
+			"BallIndicator", "DashIndicator", "StatsOverlay", "ReplayFrame":
 				pass
 			_:
 				n.position = p + half
+
+## REC links und Ueberspringen rechts - beide genau mittig im unteren Balken des Replay-Rahmens.
+func _place_replay_controls() -> void:
+	var vis: Vector2 = get_viewport().get_visible_rect().size
+	var cy: float = vis.y - replay_frame.BOTTOM_HEIGHT / 2.0
+	rec_indicator.position = Vector2(32.0, round(cy - rec_indicator.size.y / 2.0))
+	replay_skip_button.position = Vector2(vis.x - replay_skip_button.size.x - 40.0, round(cy - replay_skip_button.size.y / 2.0))

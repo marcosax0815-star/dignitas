@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/hud.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/ball_indicator.gd" id="2"]
@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/match_timer.gd" id="7"]
 [ext_resource type="FontFile" path="res://fonts/Orbitron.ttf" id="8"]
 [ext_resource type="Script" path="res://scripts/stats_overlay.gd" id="9"]
+[ext_resource type="Script" path="res://scripts/replay_frame.gd" id="10"]
 
 [sub_resource type="FontVariation" id="FontVariation_bold"]
 variation_embolden = 1.4
@@ -21,6 +22,9 @@ variation_opentype = {
 
 [node name="HUD" type="CanvasLayer"]
 script = ExtResource("1")
+
+[node name="ReplayFrame" type="Node2D" parent="."]
+script = ExtResource("10")
 
 [node name="Scoreboard" type="Node2D" parent="."]
 position = Vector2(800, 14)

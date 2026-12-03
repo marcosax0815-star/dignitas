@@ -152,7 +152,7 @@ func _setup_hud() -> void:
 		return
 	var vw: Vector2 = get_viewport().get_visible_rect().size
 	var ui_scale: float = clampf(vw.x / 640.0, 1.0, 2.0)
-	for n in ["MenuButton", "DashIndicator", "ChargeBar", "ReplaySkipButton", "RecIndicator"]:
+	for n in ["MenuButton", "DashIndicator", "ChargeBar", "ReplaySkipButton", "RecIndicator", "ReplayFrame"]:
 		var node: CanvasItem = _hud.get_node_or_null(n)
 		if node:
 			node.visible = false
