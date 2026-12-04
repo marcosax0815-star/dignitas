@@ -87,6 +87,11 @@ const WALL_KICK_SPEED: int = 520 * P    ## Abprall-Geschwindigkeit (Figur und Ba
 const WALL_KICK_TICKS: int = 16         ## so lange (0.13 s) haelt die Figur den Abprall, egal was gedrueckt wird
 ## Wie stark der Ball beim Beruehren in Laufrichtung mitgezogen wird ("Kleben"). War 350.
 const CONTACT_PULL_PER_TICK: int = (260 * P) / TICK_RATE
+## Dribbeln: Schiebt man den Ball (er ist in Laufrichtung langsamer als man selbst), springt er
+## schneller als man selbst nach vorne weg - er rollt ein Stueck voraus und man holt ihn wieder
+## ein, statt dass er dauerhaft vorne "klebt".
+const TOUCH_PUSH: int = 1300000          ## Ball mindestens 1.3x so schnell wie die Figur (in Laufrichtung)
+const TOUCH_PUSH_MIN_SPEED: int = 120 * P ## erst ab dieser Laufgeschwindigkeit Richtung Ball
 const DRIBBLE_MULT: int = 900000     ## 0.9
 const TOUCH_TOLERANCE: int = 1 * P   ## Kontakt gilt auch bei minimalem Abstand nach Abprall
 
@@ -380,8 +385,8 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		if (inp & IN_DASH) != 0:
 			_try_dash(b, dx, dy)
 
-	# Langsamer beim Dribbeln (wie player.gd).
-	var mult: int = DRIBBLE_MULT if (human and state[b + U_TOUCHING] != 0) else N
+	# Langsamer beim Dribbeln (wie player.gd) - auch wenn der Ball gerade ein Stueck vorausrollt.
+	var mult: int = DRIBBLE_MULT if (human and _ball_near(b)) else N
 	_move(i, b, dx, dy, mult)
 	if human:
 		_process_dash(b)
@@ -391,6 +396,16 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		var power: int = (inp >> IN_POWER_SHIFT) & 1023
 		if power > 0 and not ball_frozen:
 			_kick(i, b, power * 1000)
+
+## Ball in Dribbel-Naehe (beruehrt oder hoechstens DRIBBLE_NEAR vorausgerollt).
+const DRIBBLE_NEAR: int = 24 * P
+func _ball_near(b: int) -> bool:
+	if state[G_BALL_FROZEN] != 0:
+		return false
+	var dx: int = state[B_X] - state[b + U_X]
+	var dy: int = state[B_Y] - state[b + U_Y]
+	var reach: int = UNIT_RADIUS + BALL_RADIUS + DRIBBLE_NEAR
+	return dx * dx + dy * dy <= reach * reach
 
 func _move(i: int, b: int, d0: int, d1: int, mult: int) -> void:
 	var vx: int = state[b + U_VX]
@@ -468,6 +483,8 @@ func _ball_contact(i: int, b: int, ball_frozen: bool) -> void:
 	var touching: bool = dx * dx + dy * dy <= reach * reach
 	if touching:
 		_record_touch(i)
+		if state[b + U_TRAP_T] <= 0:
+			_touch_push(b, dx, dy)
 		if state[b + U_TOUCHING] == 0 and state[b + U_TRAP_T] > 0:
 			# Rest-Fall (Ball war schon dran): Geschwindigkeit RELATIV zur Figur fast auf 0 -
 			# wer laeuft, nimmt den Ball mit, statt ihn stehen zu lassen.
@@ -477,6 +494,26 @@ func _ball_contact(i: int, b: int, ball_frozen: bool) -> void:
 		else:
 			_vel_toward(B_VX, state[b + U_VX], state[b + U_VY], CONTACT_PULL_PER_TICK)
 	state[b + U_TOUCHING] = 1 if touching else 0
+
+## Beim Schieben: Ball in Laufrichtung (Richtung Figur -> Ball) auf TOUCH_PUSH-mal die
+## Geschwindigkeit der Figur bringen.
+func _touch_push(b: int, dx: int, dy: int) -> void:
+	var dist: int = isqrt(dx * dx + dy * dy)
+	if dist == 0:
+		return
+	var nx: int = dx * N / dist
+	var ny: int = dy * N / dist
+	var u_n: int = (state[b + U_VX] * nx + state[b + U_VY] * ny) / N
+	if u_n < TOUCH_PUSH_MIN_SPEED:
+		return
+	var b_n: int = (state[B_VX] * nx + state[B_VY] * ny) / N
+	# Nur beim Schieben (Ball rollt nicht auf einen zu) - entgegenkommende Baelle prallen normal ab.
+	if b_n >= u_n or b_n < 0:
+		return
+	var want: int = u_n * TOUCH_PUSH / N
+	if b_n < want:
+		state[B_VX] += nx * (want - b_n) / N
+		state[B_VY] += ny * (want - b_n) / N
 
 ## Annehmen: Wuerde der Ball in diesem Tick naeher als TRAP_GAP herankommen, wird er knapp vor
 ## der Figur "abgelegt" und laeuft ab jetzt mit ihrer Geschwindigkeit weiter (steht sie, bleibt
