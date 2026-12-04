@@ -132,14 +132,21 @@ func on_sim_ready(slot_count: int, own_slot: int) -> void:
 	for i in range(_slots + 1):
 		_offsets.append(Vector2.ZERO)
 	if _is_client() and _game_manager and _game_manager.hud and _game_manager.hud.has_method("set_side_names"):
+		# Punktestand wie das Feld: links steht das Team mit dem linken Tor, rechts das mit dem
+		# rechten - egal auf welcher Seite man selbst spielt.
 		if MatchConfig.mode == "2v2":
-			# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes kaum sichtbar.
-			_game_manager.hud.set_side_names("TEAM  1", "TEAM  2")
+			# Eigenes Team heisst "TEAM 1". Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein
+			# einzelnes kaum sichtbar.
+			if _i_am_left():
+				_game_manager.hud.set_side_names("TEAM  1", "TEAM  2")
+			else:
+				_game_manager.hud.set_side_names("TEAM  2", "TEAM  1")
 		else:
-			# 1v1: eigener Name links, Gegner rechts (KI-Ersatz heisst "AI").
-			var other: int = 1 - MatchConfig.online_slot
-			var other_name: String = "AI" if other in MatchConfig.online_ai_slots else MatchConfig.online_name(other)
-			_game_manager.hud.set_side_names(MatchConfig.online_name(MatchConfig.online_slot).to_upper(), other_name.to_upper())
+			# 1v1: Name des linken und des rechten Spielers (KI-Ersatz heisst "AI").
+			var names: Array = []
+			for slot in [0, 1]:
+				names.append("AI" if slot in MatchConfig.online_ai_slots else MatchConfig.online_name(slot))
+			_game_manager.hud.set_side_names(str(names[0]).to_upper(), str(names[1]).to_upper())
 		_game_manager.hud.set_score(0, 0)
 	if _is_server():
 		# Server: Hauptschleife begrenzen (sonst 100 % CPU), aber oft genug fuers Netz.
@@ -577,11 +584,8 @@ func s_status(score_player: int, score_ai: int, time_remaining: float, phase: St
 	_game_manager.match_phase = phase
 	var hud: Node = _game_manager.hud
 	if hud:
-		# Eigenes Team steht immer links als "Spieler 1" (bzw. "Team 1").
-		if _i_am_left():
-			hud.set_score(score_player, score_ai)
-		else:
-			hud.set_score(score_ai, score_player)
+		# Links = linkes Team (wie auf dem Feld). Der Server zaehlt score_player fuer links.
+		hud.set_score(score_player, score_ai)
 		if phase == "overtime":
 			hud.set_match_overtime_elapsed(overtime_elapsed)
 		else:
@@ -651,7 +655,7 @@ func net_event(event_name: String, args: Array) -> void:
 		"result":
 			var left_won: bool = args[0]
 			if hud:
-				hud.show_match_result(left_won == _i_am_left())
+				hud.show_match_result(left_won)
 				if _left_slot >= 0 and _left_slot != MatchConfig.online_slot:
 					var mate: bool = _team_of(_left_slot) == _team_of(MatchConfig.online_slot)
 					var who: String = "TEAMMATE" if mate else "OPPONENT"

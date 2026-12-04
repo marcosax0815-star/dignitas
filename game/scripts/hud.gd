@@ -138,8 +138,9 @@ func set_match_time(seconds: float) -> void:
 func set_match_overtime_elapsed(seconds: float) -> void:
 	match_timer.set_overtime_elapsed(seconds)
 
-func show_match_result(player_won: bool) -> void:
-	var winner: String = scoreboard.left_label if player_won else scoreboard.right_label
+## left_won: hat die linke Seite des Punktestands gewonnen? (Offline steht man selbst immer links.)
+func show_match_result(left_won: bool) -> void:
+	var winner: String = scoreboard.left_label if left_won else scoreboard.right_label
 	# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes (v.a. nach "1") kaum sichtbar.
 	show_banner("%s  WINS!" % winner)
 
