@@ -101,6 +101,7 @@ func _ready() -> void:
 	matchmaking_client.room_update.connect(_on_room_update)
 	matchmaking_client.room_starting.connect(_on_room_starting)
 
+	_set_scale_pivots()
 	_relayout()
 	get_viewport().size_changed.connect(_relayout)
 
@@ -119,6 +120,25 @@ func _ready() -> void:
 		MatchConfig.room_link_used = true
 		_join_room(code)
 
+var _menu_scale: float = 1.0
+var _scaled_controls: Array = []
+
+## Drehpunkt jedes Menue-Elements auf die Bildschirmmitte legen - dann waechst beim Vergroessern
+## (Handy) alles gleichmaessig von der Mitte weg und die Abstaende bleiben stimmig.
+func _set_scale_pivots() -> void:
+	var center: Vector2 = DESIGN_SIZE / 2.0
+	for child in get_children():
+		if child == background or child == _discord_button or not (child is Control):
+			continue
+		if child is Panel:
+			for inner in child.get_children():
+				if inner is Control:
+					inner.pivot_offset = center - inner.position
+					_scaled_controls.append(inner)
+		else:
+			child.pivot_offset = center - child.position
+			_scaled_controls.append(child)
+
 func _relayout() -> void:
 	var visible_size: Vector2 = get_viewport_rect().size
 	var new_offset: Vector2 = ((visible_size - DESIGN_SIZE) / 2.0).max(Vector2.ZERO).round()
@@ -135,8 +155,16 @@ func _relayout() -> void:
 		elif child is Control and child != background and child != _discord_button:
 			child.position += delta
 	_layout_offset = new_offset
+	# Handy: Menue etwas groesser (um die Bildschirmmitte, damit es nicht ueber den Rand waechst).
+	_menu_scale = UiScale.menu(get_viewport())
+	for c in _scaled_controls:
+		if is_instance_valid(c):
+			c.scale = Vector2(_menu_scale, _menu_scale)
 	if _discord_button:
-		_discord_button.position = visible_size - _discord_button.size - Vector2(36, 32)
+		_discord_button.scale = Vector2(_menu_scale, _menu_scale)
+		# Sichtbare Groesse waechst um die Mitte (pivot) - rechte untere Ecke bleibt am Rand.
+		var grow: Vector2 = _discord_button.size * (_menu_scale - 1.0) / 2.0
+		_discord_button.position = visible_size - _discord_button.size - Vector2(36, 32) * _menu_scale - grow
 	background.position = Vector2.ZERO
 	background.size = visible_size
 	if background.material is ShaderMaterial:
@@ -157,10 +185,10 @@ func _create_discord_button() -> void:
 	b.pressed.connect(func() -> void: OS.shell_open(DISCORD_URL))
 	b.mouse_entered.connect(func() -> void:
 		b.modulate = Color(1.15, 1.15, 1.15)
-		b.scale = Vector2(1.08, 1.08))
+		b.scale = Vector2(1.08, 1.08) * _menu_scale)
 	b.mouse_exited.connect(func() -> void:
 		b.modulate = Color(1, 1, 1)
-		b.scale = Vector2.ONE)
+		b.scale = Vector2.ONE * _menu_scale)
 	add_child(b)
 	_discord_button = b
 
@@ -354,7 +382,9 @@ func _set_room_ui(on: bool) -> void:
 	start_room_button.visible = false
 	ai_fallback_label.text = ""
 	search_cancel_button.text = "Leave Room" if on else "Cancel"
-	search_cancel_button.position = (CANCEL_POS_ROOM if on else CANCEL_POS_SEARCH) + _layout_offset
+	var cancel_pos: Vector2 = CANCEL_POS_ROOM if on else CANCEL_POS_SEARCH
+	search_cancel_button.position = cancel_pos + _layout_offset
+	search_cancel_button.pivot_offset = DESIGN_SIZE / 2.0 - cancel_pos
 
 func _make_room_link(code: String) -> String:
 	if OS.has_feature("web"):

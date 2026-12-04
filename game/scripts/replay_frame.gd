@@ -27,6 +27,10 @@ const BOTTOM_HEIGHT: float = 84.0
 ## Wie schnell die Balken herein-/hinausgleiten (Anteil pro Sekunde).
 @export var slide_speed: float = 5.0
 
+## Auf dem Handy groesser (setzt hud.gd): Laschen wachsen voll mit (sie liegen hinter dem
+## vergroesserten Punktestand), die Balken selbst nur halb so stark - sonst verdecken sie zu viel.
+var ui_scale: float = 1.0
+
 var _shown: bool = false
 var _t: float = 0.0
 
@@ -47,43 +51,60 @@ func _process(delta: float) -> void:
 		visible = false
 	queue_redraw()
 
+func _height_scale() -> float:
+	return 1.0 + (ui_scale - 1.0) * 0.5
+
+## Hoehe des unteren Balkens (ohne Lasche) - REC/Ueberspringen werden darin mittig gesetzt.
+func bottom_height() -> float:
+	return BOTTOM_HEIGHT * _height_scale()
+
 func _draw() -> void:
 	var size: Vector2 = get_viewport_rect().size
+	var hs: float = _height_scale()
+	var u: float = ui_scale
+	var top_h: float = TOP_HEIGHT * hs
+	var bottom_h: float = BOTTOM_HEIGHT * hs
+	var ttw: float = self.top_tab_half_width * u
+	var ttd: float = self.top_tab_depth * u
+	var btw: float = self.bottom_tab_half_width * u
+	var bth: float = self.bottom_tab_height * u
+	var sl: float = self.slant * u
+	var tfs: int = roundi(self.title_font_size * u)
 	var e: float = 1.0 - pow(1.0 - _t, 3.0)   # weiches Abbremsen
 	var w: float = size.x
 	var cx: float = w / 2.0
 
 	# --- oben: Balken mit Lasche nach unten (hinter Punktestand + Uhr) ---
-	var top_shift: float = -(TOP_HEIGHT + top_tab_depth + 10.0) * (1.0 - e)
-	var th: float = TOP_HEIGHT + top_shift
-	var tab_bottom: float = TOP_HEIGHT + top_tab_depth + top_shift
+	var top_shift: float = -(top_h + ttd + 10.0) * (1.0 - e)
+	var th: float = top_h + top_shift
+	var tab_bottom: float = top_h + ttd + top_shift
 	var top_edge := PackedVector2Array([
 		Vector2(0.0, th),
-		Vector2(cx - top_tab_half_width - slant, th),
-		Vector2(cx - top_tab_half_width, tab_bottom),
-		Vector2(cx + top_tab_half_width, tab_bottom),
-		Vector2(cx + top_tab_half_width + slant, th),
+		Vector2(cx - ttw - sl, th),
+		Vector2(cx - ttw, tab_bottom),
+		Vector2(cx + ttw, tab_bottom),
+		Vector2(cx + ttw + sl, th),
 		Vector2(w, th),
 	])
 	_draw_band(top_edge, top_shift, true)
 
 	# --- unten: Balken mit Lasche nach oben ("WIEDERHOLUNG") ---
-	var bottom_shift: float = (BOTTOM_HEIGHT + bottom_tab_height + 10.0) * (1.0 - e)
-	var by: float = size.y - BOTTOM_HEIGHT + bottom_shift
-	var tab_top: float = by - bottom_tab_height
+	var bottom_shift: float = (bottom_h + bth + 10.0) * (1.0 - e)
+	var by: float = size.y - bottom_h + bottom_shift
+	var tab_top: float = by - bth
 	var bottom_edge := PackedVector2Array([
 		Vector2(0.0, by),
-		Vector2(cx - bottom_tab_half_width - slant, by),
-		Vector2(cx - bottom_tab_half_width, tab_top),
-		Vector2(cx + bottom_tab_half_width, tab_top),
-		Vector2(cx + bottom_tab_half_width + slant, by),
+		Vector2(cx - btw - sl, by),
+		Vector2(cx - btw, tab_top),
+		Vector2(cx + btw, tab_top),
+		Vector2(cx + btw + sl, by),
 		Vector2(w, by),
 	])
 	_draw_band(bottom_edge, size.y + bottom_shift, false)
 
-	var title_size: Vector2 = FONT.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_font_size)
-	var title_pos := Vector2(cx - title_size.x / 2.0, tab_top + (bottom_tab_height + BOTTOM_HEIGHT) * 0.5 + title_size.y * 0.3)
-	draw_string(FONT, title_pos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_font_size, Color(1, 1, 1, 0.92 * e))
+	var title_size: Vector2 = FONT.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs)
+	var title_pos := Vector2(cx - title_size.x / 2.0, tab_top + (bth + bottom_h) * 0.5 + title_size.y * 0.3)
+	draw_string(FONT, title_pos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Color(1, 1, 1, 0.92 * e))
 
 ## Flaeche zwischen Bildschirmrand (screen_y) und der Innenkante `edge`, mit Verlauf (aussen dunkler)
 ## und heller Akzentlinie entlang der Innenkante.
@@ -100,12 +121,13 @@ func _draw_band(edge: PackedVector2Array, screen_y: float, is_top: bool) -> void
 	cols.append(outer_color)
 	draw_polygon(pts, cols)
 
-	draw_polyline(edge, accent_color, line_width, true)
+	var lw: float = line_width * _height_scale()
+	draw_polyline(edge, accent_color, lw, true)
 	# Zierlinien an den Knicken der Lasche (zeigen schraeg nach aussen, wie beim Punktestand).
 	var dir: float = 1.0 if is_top else -1.0
-	var fl: float = flourish_length
-	draw_line(edge[2], edge[2] + Vector2(-fl, dir * fl * 0.4), accent_color, line_width * 0.7, true)
-	draw_line(edge[3], edge[3] + Vector2(fl, dir * fl * 0.4), accent_color, line_width * 0.7, true)
+	var fl: float = flourish_length * ui_scale
+	draw_line(edge[2], edge[2] + Vector2(-fl, dir * fl * 0.4), accent_color, lw * 0.7, true)
+	draw_line(edge[3], edge[3] + Vector2(fl, dir * fl * 0.4), accent_color, lw * 0.7, true)
 	# Kurze Doppellinie als Akzent an beiden Aussenenden.
 	var off: float = -6.0 * dir
 	draw_line(Vector2(24.0, edge[0].y + off), Vector2(edge[1].x * 0.35, edge[0].y + off), Color(accent_color, 0.35), 1.5, true)

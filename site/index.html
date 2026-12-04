@@ -112,6 +112,20 @@ body {
   }
 })();
 </script>
+<style>html,body,#canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}</style>
+<script>
+// Handy: beim Antippen Vollbild (ohne Adressleiste) und Querformat (Android/Chrome - iPhones koennen das nicht).
+(function () {
+  if (!window.matchMedia || !matchMedia("(pointer: coarse)").matches) return;
+  document.addEventListener("touchend", function () {
+    var d = document.documentElement;
+    if (document.fullscreenElement || !d.requestFullscreen) return;
+    d.requestFullscreen({ navigationUI: "hide" }).then(function () {
+      try { screen.orientation.lock("landscape").catch(function () {}); } catch (e) {}
+    }).catch(function () {});
+  }, { passive: true });
+})();
+</script>
 <script defer src="https://cloud.umami.is/script.js" data-website-id="e00643ae-ee19-4f8f-b991-cc4d58d57d32" data-domains="dignitas.up.railway.app,play-dignitas.netlify.app"></script>
 	</head>
 	<body>
@@ -131,7 +145,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":245696,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":251968,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

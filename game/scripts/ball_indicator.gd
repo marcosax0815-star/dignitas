@@ -6,6 +6,8 @@ extends Node2D
 @export var color: Color = Color(1, 1, 1)
 
 var football: Football = null
+## Auf dem Handy groesser (setzt hud.gd).
+var ui_scale: float = 1.0
 
 func _ready() -> void:
 	football = get_tree().get_first_node_in_group("football") as Football
@@ -38,9 +40,11 @@ func _draw() -> void:
 	var pos := center + dir * t
 	var angle := dir.angle()
 
+	var al: float = arrow_length * ui_scale
+	var aw: float = arrow_width * ui_scale
 	var points := PackedVector2Array([
-		pos + Vector2(arrow_length, 0).rotated(angle),
-		pos + Vector2(-arrow_length * 0.6, arrow_width * 0.5).rotated(angle),
-		pos + Vector2(-arrow_length * 0.6, -arrow_width * 0.5).rotated(angle),
+		pos + Vector2(al, 0).rotated(angle),
+		pos + Vector2(-al * 0.6, aw * 0.5).rotated(angle),
+		pos + Vector2(-al * 0.6, -aw * 0.5).rotated(angle),
 	])
 	draw_colored_polygon(points, color)

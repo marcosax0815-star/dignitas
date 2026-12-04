@@ -39,6 +39,10 @@ func _is_own(u: Node) -> bool:
 	return "dash_cooldown_timer" in u and u.get("is_local_human") == true and u.get("sim_index") != -1
 
 func _draw() -> void:
+	# Auf dem Handy zeigt der DASH-Button selbst die Abklingzeit - dann hier nichts doppelt.
+	var touch: Node = get_tree().get_first_node_in_group("touch_controls")
+	if touch and touch.visible:
+		return
 	var viewport_size := get_viewport_rect().size
 	var half := badge_size / 2.0
 	var center := viewport_size - Vector2(margin, margin) - Vector2(half, half)

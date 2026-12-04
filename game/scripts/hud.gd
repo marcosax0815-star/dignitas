@@ -32,6 +32,9 @@ var _design_positions: Dictionary = {}
 ## Menue-Ebenen mit grauem Hintergrund: Flaeche deckt das ganze Fenster ab, Inhalt bleibt mittig.
 const FULLSCREEN_PANELS := ["LeaveMenuPanel", "OptionsPanel", "ControlsPanel"]
 var _panel_child_positions: Dictionary = {}
+## Auf dem Handy werden Punktestand, Uhr und Buttons vergroessert (siehe ui_scale.gd).
+var _ui: float = 1.0
+var _ui_menu: float = 1.0
 
 func _ready() -> void:
 	if not MatchConfig.showcase:
@@ -88,6 +91,10 @@ func _input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if stats_overlay.visible:
 		stats_overlay.refresh()
+	# Im Spielmenue Punktestand/Uhr ausblenden - sonst ueberlappen sie (v.a. am Handy) den Titel.
+	var menu_open: bool = leave_menu_panel.visible or options_panel.visible or controls_panel.visible
+	scoreboard.visible = not menu_open
+	match_timer.visible = not menu_open
 
 func _on_menu_button_pressed() -> void:
 	if leave_menu_panel.visible or options_panel.visible or controls_panel.visible:
@@ -207,34 +214,53 @@ func show_dash_indicator() -> void:
 	dash_indicator.visible = true
 
 func _relayout() -> void:
-	var extra: Vector2 = (get_viewport().get_visible_rect().size - DESIGN_SIZE).max(Vector2.ZERO)
+	var vis: Vector2 = get_viewport().get_visible_rect().size
+	var extra: Vector2 = (vis - DESIGN_SIZE).max(Vector2.ZERO)
 	var half: Vector2 = (extra / 2.0).round()
+	var center: Vector2 = DESIGN_SIZE / 2.0
+	_ui = UiScale.hud(get_viewport())
+	_ui_menu = UiScale.menu(get_viewport())
+	var f: float = _ui
+	replay_frame.ui_scale = f
 	for n in _design_positions:
 		var p: Vector2 = _design_positions[n]
 		if n.name in FULLSCREEN_PANELS:
 			n.position = Vector2.ZERO
-			n.size = get_viewport().get_visible_rect().size
+			n.size = vis
+			# Inhalt mittig, auf dem Handy um die Bildschirmmitte herum vergroessert.
 			for c in n.get_children():
 				if _panel_child_positions.has(c):
-					c.position = _panel_child_positions[c] + half
+					c.scale = Vector2(_ui_menu, _ui_menu)
+					c.position = center + half + (_panel_child_positions[c] - center) * _ui_menu
 			continue
 		match n.name:
 			"Scoreboard", "MatchTimer":
-				n.position = p + Vector2(half.x, 0.0)
+				# Oben mittig; die Uhr rutscht mit, wenn der Punktestand groesser wird.
+				n.scale = Vector2(f, f)
+				n.position = Vector2(p.x + half.x, 14.0 + (p.y - 14.0) * f)
 			"MenuButton":
-				n.position = p + Vector2(extra.x, 0.0)
-			"ReplaySkipButton", "RecIndicator":
-				_place_replay_controls()
+				n.scale = Vector2(f, f)
+				n.position = Vector2(vis.x - (DESIGN_SIZE.x - p.x) * f, p.y * f)
+			"MatchResultLabel", "CountdownLabel":
+				n.position = p + half
+				n.pivot_offset = n.size / 2.0
+				n.scale = Vector2(_ui_menu, _ui_menu)
+			"BallIndicator":
+				n.ui_scale = f
+			"ReplaySkipButton", "RecIndicator", "DashIndicator", "StatsOverlay", "ReplayFrame":
+				pass
 			"ChargeBar":
 				n.position = p + Vector2(half.x, extra.y)
-			"BallIndicator", "DashIndicator", "StatsOverlay", "ReplayFrame":
-				pass
 			_:
 				n.position = p + half
+	_place_replay_controls()
 
 ## REC links und Ueberspringen rechts - beide genau mittig im unteren Balken des Replay-Rahmens.
 func _place_replay_controls() -> void:
 	var vis: Vector2 = get_viewport().get_visible_rect().size
-	var cy: float = vis.y - replay_frame.BOTTOM_HEIGHT / 2.0
-	rec_indicator.position = Vector2(32.0, round(cy - rec_indicator.size.y / 2.0))
-	replay_skip_button.position = Vector2(vis.x - replay_skip_button.size.x - 40.0, round(cy - replay_skip_button.size.y / 2.0))
+	var f: float = _ui
+	var cy: float = vis.y - replay_frame.bottom_height() / 2.0
+	rec_indicator.scale = Vector2(f, f)
+	replay_skip_button.scale = Vector2(f, f)
+	rec_indicator.position = Vector2(32.0 * f, round(cy - rec_indicator.size.y * f / 2.0))
+	replay_skip_button.position = Vector2(vis.x - (replay_skip_button.size.x + 40.0) * f, round(cy - replay_skip_button.size.y * f / 2.0))
