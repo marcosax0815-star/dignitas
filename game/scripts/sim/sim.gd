@@ -49,12 +49,15 @@ const HOLD_SPRING: int = 10              ## wie stark zum Zielpunkt gezogen wird
 const HOLD_MAX_REL: int = 420 * P        ## so schnell darf der Ball hoechstens um einen herumwandern
 const HOLD_ACCEL_PER_TICK: int = (2100 * P) / TICK_RATE
 const HOLD_MULT: int = 880000            ## Figur ist beim Halten etwas langsamer (0.88)
-## Halten muss man TIMEN: Rechtsklick (Annahme-Fenster 0.15 s) genau dann, wenn der Ball ankommt -
-## nur wenn er in dem Moment hoechstens GRAB_GAP entfernt ist, hat man ihn. Dann nur kurz
-## (HOLD_TICKS), danach laesst man ihn automatisch los und muss etwas warten (HOLD_COOLDOWN_TICKS).
+## Halten muss man TIMEN: Rechtsklick oeffnet ein kurzes Fenster (GRAB_WINDOW_TICKS) - nur wenn
+## der Ball darin auf hoechstens GRAB_GAP herankommt, hat man ihn. Dann nur kurz (HOLD_TICKS),
+## danach laesst man ihn automatisch los und muss eine Pause machen (HOLD_COOLDOWN_TICKS).
+## Verpasst man ihn, kurz warten (MISS_COOLDOWN_TICKS) - Dauerklicken hilft also nicht.
 const GRAB_GAP: int = 14 * P
+const GRAB_WINDOW_TICKS: int = 18        ## 0.15 s
 const HOLD_TICKS: int = 72               ## 0.6 s
-const HOLD_COOLDOWN_TICKS: int = 72      ## 0.6 s
+const HOLD_COOLDOWN_TICKS: int = 360     ## 3 s Pause nach dem Halten
+const MISS_COOLDOWN_TICKS: int = 60      ## 0.5 s nach einem verpassten Versuch
 ## cos/sin der 64 Halte-Richtungen (x 1e6) - fest eingetragen, damit Browser und Server exakt
 ## gleich rechnen.
 const AIM_X: Array[int] = [
@@ -149,7 +152,7 @@ const B_VY: int = 11
 const B_PX: int = 12
 const B_PY: int = 13
 const UNITS_START: int = 14
-const U_STRIDE: int = 16
+const U_STRIDE: int = 17
 const U_X: int = 0
 const U_Y: int = 1
 const U_VX: int = 2
@@ -168,6 +171,8 @@ const U_TOUCHING: int = 13
 const U_GONE: int = 14
 ## Ball halten (getimt): >0 = laeuft noch so viele Ticks, <0 = Abklingzeit, 0 = bereit.
 const U_HOLD_T: int = 15
+## Versuchs-Fenster nach einem Rechtsklick (Ticks), in dem der Ball ankommen muss.
+const U_HOLD_W: int = 16
 ## Wohin eine entfernte Einheit geschoben wird (weit ausserhalb des Feldes).
 const GONE_POS: int = -1000000 * P
 
@@ -329,6 +334,7 @@ func reset_positions() -> void:
 		state[b + U_SHOOT_T] = 0
 		state[b + U_TOUCHING] = 0
 		state[b + U_HOLD_T] = 0
+		state[b + U_HOLD_W] = 0
 	state[B_X] = _ball_start_x
 	state[B_Y] = _ball_start_y
 	state[B_VX] = 0
@@ -446,17 +452,30 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 func _update_hold(b: int, inp: int, ball_frozen: bool) -> bool:
 	var ht: int = state[b + U_HOLD_T]
 	if ht < 0:
+		# Pause laeuft
 		state[b + U_HOLD_T] = ht + 1
+		state[b + U_HOLD_W] = 0
 		return false
 	if ball_frozen:
 		state[b + U_HOLD_T] = 0
+		state[b + U_HOLD_W] = 0
 		return false
 	var gap: int = _ball_gap(b)
 	if ht == 0:
-		if state[b + U_TRAP_T] > 0 and gap <= GRAB_GAP and (inp & IN_HOLD) != 0:
-			state[b + U_HOLD_T] = HOLD_TICKS
+		# Noch nicht am Halten: Rechtsklick oeffnet das Versuchs-Fenster.
+		if (inp & IN_TRAP) != 0 and state[b + U_HOLD_W] == 0:
+			state[b + U_HOLD_W] = GRAB_WINDOW_TICKS
+		var w: int = state[b + U_HOLD_W]
+		if w <= 0:
+			return false
+		if gap <= GRAB_GAP and (inp & IN_HOLD) != 0:
+			state[b + U_HOLD_W] = 0
 			ht = HOLD_TICKS
 		else:
+			w -= 1
+			state[b + U_HOLD_W] = w
+			if w == 0:
+				state[b + U_HOLD_T] = -MISS_COOLDOWN_TICKS
 			return false
 	if (inp & IN_HOLD) == 0 or gap > HOLD_RANGE:
 		state[b + U_HOLD_T] = -HOLD_COOLDOWN_TICKS

@@ -5,4 +5,4 @@ extends RefCounted
 ## am Netzwerk-Protokoll (server_broadcast.gd) um 1 erhoehen. Der Matchmaking-Server laesst nur
 ## Spieler mit derselben Version zusammen spielen - sonst wuerden alte (noch im Browser
 ## geladene) und neue Versionen unterschiedlich rechnen und alles ruckelt/springt.
-const VALUE: int = 17
+const VALUE: int = 18
