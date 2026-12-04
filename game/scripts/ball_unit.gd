@@ -29,6 +29,16 @@ class_name BallUnit
 ## Online-Slot (0..3), offline -1.
 @export var unit_id: int = -1
 
+## Name klein unter der Figur (leer = keiner). Menschen: ihr gewaehlter Name, KIs: "AI".
+var display_name: String = "":
+	set(v):
+		display_name = v
+		queue_redraw()
+## Groesse der Namen (Spielwelt-Einheiten). hud.gd setzt name_scale - auf dem Handy groesser.
+const NAME_FONT: FontFile = preload("res://fonts/Orbitron.ttf")
+const NAME_FONT_SIZE: float = 19.0
+static var name_scale: float = 1.0
+
 var football: Football = null
 var start_position: Vector2
 ## Index dieser Einheit in der Simulation (von sim_runner.gd gesetzt).
@@ -57,6 +67,17 @@ func _ready() -> void:
 func _draw() -> void:
 	draw_circle(Vector2.ZERO, radius, color, true, -1.0, true)
 	draw_arc(Vector2.ZERO, radius - outline_width / 2.0, 0, TAU, 48, outline_color, outline_width, true)
+	_draw_name()
+
+## Name mittig unter der Figur, mit dunklem Rand damit er auf jedem Untergrund lesbar ist.
+func _draw_name() -> void:
+	if display_name.is_empty():
+		return
+	var fs: int = roundi(NAME_FONT_SIZE * name_scale)
+	var ts: Vector2 = NAME_FONT.get_string_size(display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	var pos := Vector2(-ts.x / 2.0, radius + 6.0 + fs * 0.85)
+	draw_string_outline(NAME_FONT, pos, display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(3, roundi(fs * 0.3)), Color(0.02, 0.02, 0.05, 0.75))
+	draw_string(NAME_FONT, pos, display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9))
 
 ## Ob der Ball nah genug dran ist, um ihn zu treffen (gleiche Grenze wie die Simulation).
 func is_near_ball() -> bool:

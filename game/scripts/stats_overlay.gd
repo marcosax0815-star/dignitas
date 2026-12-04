@@ -51,7 +51,7 @@ func refresh() -> void:
 		var label: String
 		var ping: String
 		if u == human:
-			label = "Player 1" if online else "You"
+			label = u.display_name if not str(u.get("display_name")).is_empty() else ("Player 1" if online else "You")
 			ping = "0 ms"
 		elif online and u.has_method("compute_sim_input"):
 			ping = "-"
@@ -61,7 +61,8 @@ func refresh() -> void:
 			ping = "-"
 			other_number += 1
 			var mate: bool = human != null and is_equal_approx(u.own_goal_x, human.own_goal_x)
-			label = "Player %d%s" % [other_number, " (Team)" if mate else ""]
+			var nm: String = u.display_name if not str(u.get("display_name")).is_empty() else "Player %d" % other_number
+			label = "%s%s" % [nm, " (Team)" if mate else ""]
 		else:
 			ping = "-"
 			if human != null and is_equal_approx(u.own_goal_x, human.own_goal_x):

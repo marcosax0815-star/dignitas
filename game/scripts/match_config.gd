@@ -33,6 +33,47 @@ var online_ai_slots: Array = []
 ## Einladungslink (?room=CODE) wurde schon benutzt - nach dem Match nicht nochmal beitreten.
 var room_link_used: bool = false
 
+## Eigener Spielername (im Hauptmenue gewaehlt, im Browser gespeichert). Leer = noch keiner.
+var player_name: String = ""
+## Namen aller Online-Slots (vom Matchmaking-Server, Index = Slot).
+var online_names: Array = []
+const NAME_MAX_LENGTH: int = 14
+const PROFILE_PATH: String = "user://profile.cfg"
+
+func _ready() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PROFILE_PATH) == OK:
+		player_name = clean_name(str(cfg.get_value("player", "name", "")))
+
+func set_player_name(n: String) -> void:
+	player_name = clean_name(n)
+	if player_name.is_empty():
+		player_name = "Player"
+	var cfg := ConfigFile.new()
+	cfg.load(PROFILE_PATH)
+	cfg.set_value("player", "name", player_name)
+	cfg.save(PROFILE_PATH)
+
+## Name eines Online-Spielers (vom Matchmaking-Server); fuer sich selbst immer der eigene.
+func online_name(slot: int) -> String:
+	if slot == online_slot and not player_name.is_empty():
+		return player_name
+	if slot >= 0 and slot < online_names.size():
+		var n: String = clean_name(str(online_names[slot]))
+		if not n.is_empty():
+			return n
+	return "Player %d" % (slot + 1)
+
+## Steuerzeichen raus, Leerzeichen zusammenfassen, Laenge begrenzen.
+static func clean_name(n: String) -> String:
+	var out: String = ""
+	for ch in n.strip_edges():
+		if ch.unicode_at(0) >= 32:
+			out += ch
+	while out.contains("  "):
+		out = out.replace("  ", " ")
+	return out.left(NAME_MAX_LENGTH).strip_edges()
+
 ## Nur bei DEDICATED_SERVER gesetzt (von dedicated_server_bootstrap.gd aus den CLI-Argumenten):
 ## Slot-Index -> erwartetes Einmal-Token, das ein frisch verbundener Peer beim Authentifizieren
 ## vorweisen muss, bevor er diesem Slot zugeordnet wird.

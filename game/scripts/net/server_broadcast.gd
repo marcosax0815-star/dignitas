@@ -132,9 +132,14 @@ func on_sim_ready(slot_count: int, own_slot: int) -> void:
 	for i in range(_slots + 1):
 		_offsets.append(Vector2.ZERO)
 	if _is_client() and _game_manager and _game_manager.hud and _game_manager.hud.has_method("set_side_names"):
-		var word: String = "TEAM" if MatchConfig.mode == "2v2" else "PLAYER"
-		# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes kaum sichtbar.
-		_game_manager.hud.set_side_names(word + "  1", word + "  2")
+		if MatchConfig.mode == "2v2":
+			# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes kaum sichtbar.
+			_game_manager.hud.set_side_names("TEAM  1", "TEAM  2")
+		else:
+			# 1v1: eigener Name links, Gegner rechts (KI-Ersatz heisst "AI").
+			var other: int = 1 - MatchConfig.online_slot
+			var other_name: String = "AI" if other in MatchConfig.online_ai_slots else MatchConfig.online_name(other)
+			_game_manager.hud.set_side_names(MatchConfig.online_name(MatchConfig.online_slot).to_upper(), other_name.to_upper())
 		_game_manager.hud.set_score(0, 0)
 	if _is_server():
 		# Server: Hauptschleife begrenzen (sonst 100 % CPU), aber oft genug fuers Netz.

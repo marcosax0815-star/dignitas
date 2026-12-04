@@ -122,3 +122,4 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, radius - outline_width / 2.0, 0, TAU, 48, shoot_ring_flash_color, outline_width, true)
 	else:
 		draw_arc(Vector2.ZERO, radius - own_ring_width / 2.0, 0, TAU, 48, shoot_ring_flash_color, own_ring_width, true)
+	_draw_name()

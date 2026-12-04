@@ -54,6 +54,10 @@ func _ready() -> void:
 		add_child(touch)
 	match_result_label.visible = false
 	replay_skip_button.visible = false
+	# Offline 1v1: eigener Name statt "PLAYER" im Punktestand (online setzt das server_broadcast).
+	if MatchConfig.session_kind == MatchConfig.SessionKind.OFFLINE and MatchConfig.mode == "1v1" \
+			and not MatchConfig.showcase and not MatchConfig.player_name.is_empty():
+		scoreboard.left_label = MatchConfig.player_name.to_upper()
 	_style_skip_button()
 	replay_skip_button.pressed.connect(_on_replay_skip_pressed)
 
@@ -221,6 +225,11 @@ func _relayout() -> void:
 	_ui = UiScale.hud(get_viewport())
 	_ui_menu = UiScale.menu(get_viewport())
 	var f: float = _ui
+	# Namen unter den Figuren ebenfalls vergroessern.
+	if not is_equal_approx(BallUnit.name_scale, f):
+		BallUnit.name_scale = f
+		for u in get_tree().get_nodes_in_group("units"):
+			u.queue_redraw()
 	replay_frame.ui_scale = f
 	for n in _design_positions:
 		var p: Vector2 = _design_positions[n]

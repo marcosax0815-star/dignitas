@@ -225,6 +225,8 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 	var type: String = msg.get("type", "")
 	if type in ["find_match", "create_room", "join_room"] and not _version_ok(client, msg):
 		return
+	if msg.has("name"):
+		client["name"] = MatchConfig.clean_name(str(msg.get("name", "")))
 	if type == "find_match":
 		_leave_room(client)
 		var mode: String = msg.get("mode", "1v1")
@@ -403,7 +405,16 @@ func _spawn_match(mode: String, clients: Array) -> void:
 	])
 	if not ai_slots.is_empty():
 		args.append("--ai-slots=%s" % ",".join(ai_slots.map(func(x): return str(x))))
+	# Namen aller Plaetze (Index = Slot), damit jeder sie unter den Figuren anzeigen kann.
+	var names: Array = []
+	for i in range(teams.size()):
+		if i < clients.size():
+			var n: String = str(clients[i].get("name", ""))
+			names.append(n if not n.is_empty() else "Player %d" % (i + 1))
+		else:
+			names.append("AI")
 	for i in range(clients.size()):
+		clients[i]["names"] = names
 		clients[i]["ai_slots"] = ai_slots
 		var token: String = Crypto.new().generate_random_bytes(16).hex_encode()
 		clients[i]["token"] = token
@@ -447,6 +458,7 @@ func _send_match_found(m: Dictionary) -> void:
 			"token": c.token,
 			"ai_slots": c.get("ai_slots", []),
 			"mode": m.mode,
+			"names": c.get("names", []),
 		})
 		# Nicht sofort erase()/close(): send_text() puffert nur, das eigentliche Rausschreiben
 		# passiert erst beim naechsten poll() in _poll_ws_clients() - der Client bleibt bewusst

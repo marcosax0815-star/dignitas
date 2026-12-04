@@ -49,6 +49,7 @@ func _setup_offline(s: float) -> void:
 	var player := get_node(player_path)
 	player.own_goal_x = left_goal_x
 	player.target_goal_x = right_goal_x
+	player.display_name = MatchConfig.player_name if not MatchConfig.player_name.is_empty() else "Player"
 	_spawned_units.append(player)
 
 	if MatchConfig.mode == "3v3":
@@ -110,6 +111,8 @@ func _spawn_ai(pos: Vector2, own_goal_x: float, target_goal_x: float, elite: boo
 	ai.target_goal_x = target_goal_x
 	if elite:
 		ai.aim_error = 0.0
+	if not MatchConfig.showcase:
+		ai.display_name = "AI"
 	_spawned_units.append(ai)
 	# Main baut beim Szenenstart noch seine eigenen Kinder auf - add_child muss
 	# deshalb verzoegert werden, sonst lehnt Godot es mit einem Fehler ab.
@@ -207,6 +210,7 @@ func _spawn_online_player(pos: Vector2, own_goal_x: float, target_goal_x: float,
 	instance.target_goal_x = target_goal_x
 	instance.unit_id = slot
 	instance.color = tint
+	instance.display_name = MatchConfig.online_name(slot)
 	# Nur die eigene Figur liest Tastatur/Maus; alle anderen bekommen ihre Eingaben uebers Netz.
 	instance.is_local_human = is_local
 	_spawned_units.append(instance)

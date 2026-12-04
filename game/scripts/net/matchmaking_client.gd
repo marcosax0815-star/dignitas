@@ -46,15 +46,15 @@ func _process(_delta: float) -> void:
 			search_failed.emit("connection_lost")
 
 func start_search(mode: String) -> void:
-	_connect_with({"type": "find_match", "mode": mode, "player_uid": str(Time.get_ticks_usec()), "version": NetVersion.VALUE})
+	_connect_with({"type": "find_match", "mode": mode, "player_uid": str(Time.get_ticks_usec()), "version": NetVersion.VALUE, "name": MatchConfig.player_name})
 
 ## Privaten Raum erstellen - der Server schickt den Code zurueck (room_update).
 func create_room(mode: String) -> void:
-	_connect_with({"type": "create_room", "mode": mode, "version": NetVersion.VALUE})
+	_connect_with({"type": "create_room", "mode": mode, "version": NetVersion.VALUE, "name": MatchConfig.player_name})
 
 ## Einem Raum per Code beitreten (aus dem Einladungslink).
 func join_room(code: String) -> void:
-	_connect_with({"type": "join_room", "code": code, "version": NetVersion.VALUE})
+	_connect_with({"type": "join_room", "code": code, "version": NetVersion.VALUE, "name": MatchConfig.player_name})
 
 ## Host startet den Raum vorzeitig (2v2 mit 2-3 Spielern, Rest spielt die KI).
 func start_room() -> void:
@@ -95,6 +95,7 @@ func _handle_message(msg: Dictionary) -> void:
 		# Bei Raeumen bestimmt der Raum den Modus (wer per Link beitritt, hat keinen gewaehlt).
 		if msg.has("mode"):
 			MatchConfig.mode = msg.get("mode", MatchConfig.mode)
+		MatchConfig.online_names = msg.get("names", [])
 		MatchConfig.online_ai_slots = []
 		for s in msg.get("ai_slots", []):
 			MatchConfig.online_ai_slots.append(int(s))

@@ -11,6 +11,12 @@ var _layout_offset := Vector2.ZERO
 @onready var multiplayer_button: Button = $MultiplayerButton
 @onready var options_button: Button = $OptionsButton
 @onready var friends_button: Button = $FriendsButton
+@onready var name_button: Button = $NameButton
+@onready var name_panel: Panel = $NamePanel
+@onready var name_edit: LineEdit = $NamePanel/NameEdit
+@onready var name_ok_button: Button = $NamePanel/NameOkButton
+## Einladungslink, der erst nach der Namenswahl betreten wird.
+var _pending_room_code: String = ""
 @onready var friends_panel: Control = $FriendsPanel
 @onready var friends_back_button: Button = $FriendsPanel/FriendsBackButton
 @onready var mode_panel: Control = $ModePanel
@@ -93,6 +99,12 @@ func _ready() -> void:
 	start_room_button.pressed.connect(func() -> void: matchmaking_client.start_room())
 	search_cancel_button.pressed.connect(_on_search_cancel_pressed)
 	_style_link_box()
+	_style_line_edit(name_edit)
+	name_button.pressed.connect(_open_name_panel)
+	name_ok_button.pressed.connect(_confirm_name)
+	name_edit.text_submitted.connect(func(_t: String) -> void: _confirm_name())
+	name_edit.gui_input.connect(_on_name_edit_input)
+	_update_name_button()
 
 	matchmaking_client.search_status.connect(_on_search_status)
 	matchmaking_client.match_found.connect(_on_match_found)
@@ -107,6 +119,10 @@ func _ready() -> void:
 
 	# Ohne laufenden Online-Server wuerde der Multiplayer-Button nur ins Leere verbinden -
 	# deshalb gesperrt, bis NetConfig.ONLINE_ENABLED gesetzt ist.
+	# Erster Start: zuerst einen Namen waehlen lassen.
+	if MatchConfig.player_name.is_empty() and not MatchConfig.showcase:
+		_open_name_panel()
+
 	if not NetConfig.ONLINE_ENABLED:
 		multiplayer_button.disabled = true
 		multiplayer_button.text = "Multiplayer (bald)"
@@ -118,7 +134,10 @@ func _ready() -> void:
 	var code: String = _room_code_from_url()
 	if not code.is_empty() and not MatchConfig.room_link_used:
 		MatchConfig.room_link_used = true
-		_join_room(code)
+		if name_panel.visible:
+			_pending_room_code = code
+		else:
+			_join_room(code)
 
 var _menu_scale: float = 1.0
 var _scaled_controls: Array = []
@@ -193,6 +212,7 @@ func _create_discord_button() -> void:
 	_discord_button = b
 
 func _hide_front_buttons() -> void:
+	name_button.visible = false
 	title_label.visible = false
 	play_offline_button.visible = false
 	multiplayer_button.visible = false
@@ -200,6 +220,7 @@ func _hide_front_buttons() -> void:
 	options_button.visible = false
 
 func _show_front_buttons() -> void:
+	name_button.visible = true
 	title_label.visible = true
 	play_offline_button.visible = true
 	multiplayer_button.visible = true
@@ -447,19 +468,77 @@ func _show_copied() -> void:
 	if is_inside_tree() and copy_link_button.text == "Copied!":
 		copy_link_button.text = "Copy Link"
 
+# --- Spielername ----------------------------------------------------------------------------
+
+func _update_name_button() -> void:
+	var n: String = MatchConfig.player_name if not MatchConfig.player_name.is_empty() else "Player"
+	name_button.text = "Name: %s   (change)" % n
+
+func _open_name_panel() -> void:
+	_hide_front_buttons()
+	mode_panel.visible = false
+	mp_mode_panel.visible = false
+	friends_panel.visible = false
+	name_edit.text = MatchConfig.player_name
+	name_panel.visible = true
+	if _touch_name_input():
+		# Handy: die Godot-Tastatur geht im Browser nicht - Eingabe ueber das Browser-Fenster.
+		name_edit.editable = false
+	else:
+		name_edit.editable = true
+		name_edit.grab_focus()
+		name_edit.caret_column = name_edit.text.length()
+
+func _confirm_name() -> void:
+	if not name_panel.visible:
+		return
+	MatchConfig.set_player_name(name_edit.text)
+	_update_name_button()
+	name_edit.release_focus()
+	name_panel.visible = false
+	if not _pending_room_code.is_empty():
+		var code: String = _pending_room_code
+		_pending_room_code = ""
+		_join_room(code)
+	else:
+		_show_front_buttons()
+
+var _last_name_prompt: int = -10000
+
+func _touch_name_input() -> bool:
+	return OS.has_feature("web") and UiScale.is_touch()
+
+func _on_name_edit_input(event: InputEvent) -> void:
+	if not _touch_name_input():
+		return
+	# Ein Antippen kommt als Touch UND als (nachgeahmter) Mausklick an - nur einmal fragen.
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - _last_name_prompt < 800:
+		return
+	_last_name_prompt = now
+	var r: Variant = JavaScriptBridge.eval("prompt('Your name (max %d letters):', %s)" % [MatchConfig.NAME_MAX_LENGTH, JSON.stringify(name_edit.text)], true)
+	if r is String:
+		name_edit.text = MatchConfig.clean_name(r)
+
 ## Dunkles Feld mit duenner weisser Kante, passend zu den Buttons.
 func _style_link_box() -> void:
+	_style_line_edit(room_link_edit)
+	room_link_edit.select_all_on_focus = true
+
+func _style_line_edit(le: LineEdit) -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.04, 0.05, 0.08, 0.92)
 	sb.border_color = Color(1, 1, 1, 0.45)
 	sb.set_border_width_all(2)
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
-	room_link_edit.add_theme_stylebox_override("normal", sb)
-	room_link_edit.add_theme_stylebox_override("read_only", sb)
-	room_link_edit.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	room_link_edit.add_theme_color_override("font_uneditable_color", Color(1, 1, 1, 0.85))
-	room_link_edit.select_all_on_focus = true
+	le.add_theme_stylebox_override("normal", sb)
+	le.add_theme_stylebox_override("read_only", sb)
+	le.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	le.add_theme_color_override("font_uneditable_color", Color(1, 1, 1, 0.9))
+	le.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.35))
 
 func _on_search_failed(reason: String) -> void:
 	_search_active = false
