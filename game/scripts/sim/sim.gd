@@ -78,12 +78,13 @@ const TRAP_RETENTION: int = 100000   ## 0.1
 ## hineinzuprallen) - die Figur wird dadurch nicht abgebremst und behaelt ihren Schwung.
 const TRAP_GAP: int = 3 * P
 ## Schuss direkt gegen eine Wand (Ball klemmt zwischen Figur und Wand): statt dass der Ball
-## zwischen Wand und Figur hin und her springt, stoesst man sich mit dem Ball zusammen ab.
+## zwischen Wand und Figur hin und her springt, prallen Figur und Ball GLEICH STARK von der Wand
+## ab (gleiche Richtung, gleiche Geschwindigkeit) - der Ball wird dabei nicht gegen die Figur
+## gedrueckt, klebt also nicht.
 const WALL_KICK_PROBE: int = 20 * P     ## so weit voraus wird nach einer Wand gesucht
 const WALL_KICK_MIN_DEPTH: int = 10 * P ## so tief muesste der Ball dort in der Wand stecken
-const WALL_KICK_SPEED: int = 420 * P    ## Rueckstoss-Geschwindigkeit der Figur
-const WALL_KICK_TICKS: int = 12         ## 0.1 s lang fest (Eingabe kann ihn nicht sofort abwuergen)
-const WALL_KICK_BALL: int = 1080000     ## Ball 8 % schneller -> bleibt an der Figur dran
+const WALL_KICK_SPEED: int = 520 * P    ## Abprall-Geschwindigkeit (Figur und Ball)
+const WALL_KICK_TICKS: int = 16         ## so lange (0.13 s) haelt die Figur den Abprall, egal was gedrueckt wird
 ## Wie stark der Ball beim Beruehren in Laufrichtung mitgezogen wird ("Kleben"). War 350.
 const CONTACT_PULL_PER_TICK: int = (260 * P) / TICK_RATE
 const DRIBBLE_MULT: int = 900000     ## 0.9
@@ -538,8 +539,8 @@ func _kick(i: int, b: int, power: int) -> void:
 	state[B_VX] += nx * dv / N
 	state[B_VY] += ny * dv / N
 
-## Schuss in eine Wand, an der der Ball schon (fast) anliegt: Figur stoesst sich ab (kurz feste
-## Rueckwaerts-Geschwindigkeit ueber die Dash-Felder), der Ball kommt mit und bleibt an ihr dran.
+## Schuss in eine Wand, an der der Ball schon (fast) anliegt: Figur und Ball prallen gleich stark
+## zurueck (die Figur haelt den Abprall kurz fest ueber die Dash-Felder).
 func _try_wall_kick(i: int, b: int) -> bool:
 	var dx: int = state[B_X] - state[b + U_X]
 	var dy: int = state[B_Y] - state[b + U_Y]
@@ -557,15 +558,15 @@ func _try_wall_kick(i: int, b: int) -> bool:
 		return false
 	events.append(["kick", i, state[B_VX], state[B_VY]])
 	_record_touch(i)
-	# Figur: feste Rueckstoss-Geschwindigkeit fuer WALL_KICK_TICKS (wie ein kurzer Dash rueckwaerts).
+	# Figur: feste Abprall-Geschwindigkeit fuer WALL_KICK_TICKS (wie ein kurzer Dash rueckwaerts).
 	state[b + U_DDX] = -nx * WALL_KICK_SPEED / DASH_SPEED
 	state[b + U_DDY] = -ny * WALL_KICK_SPEED / DASH_SPEED
 	state[b + U_DASH_T] = WALL_KICK_TICKS
 	state[b + U_VX] = -nx * WALL_KICK_SPEED / N
 	state[b + U_VY] = -ny * WALL_KICK_SPEED / N
-	# Ball: gleiche Richtung, minimal schneller - drueckt sanft gegen die Figur statt wegzufliegen.
-	state[B_VX] = state[b + U_VX] * WALL_KICK_BALL / N
-	state[B_VY] = state[b + U_VY] * WALL_KICK_BALL / N
+	# Ball: genau der gleiche Abprall wie die Figur.
+	state[B_VX] = state[b + U_VX]
+	state[B_VY] = state[b + U_VY]
 	return true
 
 ## Wie tief ein Ball an Position (px, py) in Waenden/Pfosten/Ecken stecken wuerde (0 = frei).
