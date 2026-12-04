@@ -2,6 +2,8 @@ extends CanvasLayer
 
 signal replay_skip_requested
 signal leave_game_requested
+## Siegerbildschirm: "PLAY AGAIN" gedrueckt.
+signal play_again_requested
 
 @onready var scoreboard: Node2D = $Scoreboard
 @onready var match_timer: Node2D = $MatchTimer
@@ -35,6 +37,8 @@ var _panel_child_positions: Dictionary = {}
 ## Auf dem Handy werden Punktestand, Uhr und Buttons vergroessert (siehe ui_scale.gd).
 var _ui: float = 1.0
 var _ui_menu: float = 1.0
+## Siegerbildschirm (match_end_screen.gd), in _ready angelegt.
+var end_screen: Control = null
 
 func _ready() -> void:
 	if not MatchConfig.showcase:
@@ -52,6 +56,13 @@ func _ready() -> void:
 		touch.name = "TouchControls"
 		touch.set_script(preload("res://scripts/touch_controls.gd"))
 		add_child(touch)
+		end_screen = Control.new()
+		end_screen.name = "MatchEndScreen"
+		end_screen.set_script(preload("res://scripts/match_end_screen.gd"))
+		add_child(end_screen)
+		end_screen.ui_scale = _ui_menu
+		end_screen.play_again_pressed.connect(func() -> void: play_again_requested.emit())
+		end_screen.menu_pressed.connect(func() -> void: leave_game_requested.emit())
 	match_result_label.visible = false
 	replay_skip_button.visible = false
 	# Offline 1v1: eigener Name statt "PLAYER" im Punktestand (online setzt das server_broadcast).
@@ -80,6 +91,8 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+			if end_screen and end_screen.visible:
+				return
 			_on_menu_button_pressed()
 
 ## Tab zeigt Tore/Vorlagen/Paraden/Ping, solange sie gehalten wird - bewusst in _input() statt
@@ -97,8 +110,13 @@ func _process(_delta: float) -> void:
 		stats_overlay.refresh()
 	# Im Spielmenue Punktestand/Uhr ausblenden - sonst ueberlappen sie (v.a. am Handy) den Titel.
 	var menu_open: bool = leave_menu_panel.visible or options_panel.visible or controls_panel.visible
-	scoreboard.visible = not menu_open
-	match_timer.visible = not menu_open
+	# Siegerbildschirm: der zeigt den Endstand selbst - restliches HUD ausblenden.
+	var ended: bool = end_screen != null and end_screen.visible
+	scoreboard.visible = not menu_open and not ended
+	match_timer.visible = not menu_open and not ended
+	if ended:
+		menu_button.visible = false
+		dash_indicator.visible = false
 
 func _on_menu_button_pressed() -> void:
 	if leave_menu_panel.visible or options_panel.visible or controls_panel.visible:
@@ -138,11 +156,22 @@ func set_match_time(seconds: float) -> void:
 func set_match_overtime_elapsed(seconds: float) -> void:
 	match_timer.set_overtime_elapsed(seconds)
 
-## left_won: hat die linke Seite des Punktestands gewonnen? (Offline steht man selbst immer links.)
-func show_match_result(left_won: bool) -> void:
+## left_won: hat die linke Seite des Punktestands gewonnen? local_won: hat man selbst gewonnen
+## (null = wie left_won, offline steht man immer links). reason z.B. "OPPONENT LEFT".
+func show_match_result(left_won: bool, local_won: Variant = null, reason: String = "") -> void:
 	var winner: String = scoreboard.left_label if left_won else scoreboard.right_label
-	# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes (v.a. nach "1") kaum sichtbar.
-	show_banner("%s  WINS!" % winner)
+	if end_screen == null:
+		# Doppeltes Leerzeichen: in der Orbitron-Schrift ist ein einzelnes kaum sichtbar.
+		show_banner("%s  WINS!" % winner)
+		return
+	var won: bool = left_won if local_won == null else bool(local_won)
+	var score: String = "%s   %d  :  %d   %s" % [scoreboard.left_label, scoreboard.player_score, scoreboard.ai_score, scoreboard.right_label]
+	hide_banner()
+	hide_countdown()
+	_hide_all_menu_panels()
+	replay_skip_button.visible = false
+	end_screen.ui_scale = _ui_menu
+	end_screen.show_result(winner, won, score, reason)
 
 ## Fuer grosse Ankuendigungstexte in der Dignitas-Schriftart (Orbitron) - z.B. "VERLÄNGERUNG!".
 ## Anders als show_countdown() (die nur fuer einzelne, riesige Ziffern gedacht ist und laengere
@@ -232,6 +261,8 @@ func _relayout() -> void:
 		for u in get_tree().get_nodes_in_group("units"):
 			u.queue_redraw()
 	replay_frame.ui_scale = f
+	if end_screen:
+		end_screen.ui_scale = _ui_menu
 	for n in _design_positions:
 		var p: Vector2 = _design_positions[n]
 		if n.name in FULLSCREEN_PANELS:

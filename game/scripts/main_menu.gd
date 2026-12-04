@@ -123,7 +123,17 @@ func _ready() -> void:
 	var code: String = _room_code_from_url()
 	if not code.is_empty() and not MatchConfig.room_link_used:
 		MatchConfig.room_link_used = true
+		MatchConfig.menu_action = ""
 		_join_room(code)
+
+	# Vom Siegerbildschirm ("PLAY AGAIN"): direkt neu suchen bzw. Revanche-Raum betreten.
+	var action: String = MatchConfig.menu_action
+	MatchConfig.menu_action = ""
+	if action == "search":
+		_hide_front_buttons()
+		_on_mp_mode_selected(MatchConfig.mode)
+	elif action == "rematch" and not MatchConfig.last_room_code.is_empty():
+		_rematch_room()
 
 var _menu_scale: float = 1.0
 var _scaled_controls: Array = []
@@ -233,6 +243,7 @@ func _on_mode_selected(mode: String) -> void:
 	# Verhindert, dass ein Online-State von einer frueheren Session (Prozess laeuft ueber
 	# Szenenwechsel hinweg weiter) in ein neues Offline-Match durchsickert.
 	MatchConfig.session_kind = MatchConfig.SessionKind.OFFLINE
+	MatchConfig.last_entry = "offline"
 	get_tree().change_scene_to_file("res://scenes/Main.tscn")
 
 func _on_options_pressed() -> void:
@@ -264,6 +275,7 @@ func _on_mp_back_pressed() -> void:
 func _on_mp_mode_selected(mode: String) -> void:
 	Analytics.event("Multiplayer-Suche", {"modus": mode})
 	MatchConfig.mode = mode
+	MatchConfig.last_entry = "search"
 	mp_mode_panel.visible = false
 	_set_room_ui(false)
 	searching_label.text = "Connecting..."
@@ -307,6 +319,8 @@ func _start_ai_fallback() -> void:
 	if not is_inside_tree():
 		return
 	_on_mode_selected(MatchConfig.mode)
+	# "PLAY AGAIN" soll danach wieder online suchen (nicht nur nochmal gegen die KI).
+	MatchConfig.last_entry = "search"
 
 func _on_search_status(text: String) -> void:
 	searching_label.text = text
@@ -332,6 +346,7 @@ func _on_friends_back_pressed() -> void:
 func _on_create_room_pressed(mode: String) -> void:
 	Analytics.event("Raum erstellt", {"modus": mode})
 	MatchConfig.mode = mode
+	MatchConfig.last_entry = "room"
 	friends_panel.visible = false
 	_hide_front_buttons()
 	_set_room_ui(true)
@@ -342,6 +357,8 @@ func _on_create_room_pressed(mode: String) -> void:
 
 func _join_room(code: String) -> void:
 	Analytics.event("Raum beigetreten", {})
+	MatchConfig.last_entry = "room"
+	MatchConfig.last_room_code = code.strip_edges().to_upper()
 	_hide_front_buttons()
 	mp_mode_panel.visible = false
 	friends_panel.visible = false
@@ -353,10 +370,28 @@ func _join_room(code: String) -> void:
 	searching_panel.visible = true
 	matchmaking_client.join_room(code)
 
+## Revanche nach einem Raum-Match: beide Spieler landen im selben neuen Raum (Code + "-2" ...),
+## wer zuerst kommt, erstellt ihn - sind alle da, startet das Match automatisch.
+func _rematch_room() -> void:
+	var code: String = MatchConfig.rematch_code(MatchConfig.last_room_code)
+	MatchConfig.last_entry = "room"
+	MatchConfig.last_room_code = code
+	_hide_front_buttons()
+	mp_mode_panel.visible = false
+	friends_panel.visible = false
+	_set_room_ui(true)
+	room_code_label.text = "ROOM  " + code
+	searching_label.text = "Waiting for the others..."
+	copy_link_button.visible = false
+	room_link_edit.visible = false
+	searching_panel.visible = true
+	matchmaking_client.rematch_room(code, MatchConfig.mode)
+
 func _on_room_update(code: String, mode: String, players: int, needed: int, is_host: bool) -> void:
 	if not searching_panel.visible:
 		return
 	MatchConfig.mode = mode
+	MatchConfig.last_room_code = code
 	_room_code = code
 	_room_link = _make_room_link(code)
 	_set_room_ui(true)
@@ -366,7 +401,8 @@ func _on_room_update(code: String, mode: String, players: int, needed: int, is_h
 	room_link_edit.visible = true
 	copy_link_button.visible = true
 	if players < 2:
-		searching_label.text = "Send the link to a friend"
+		# Revanche-Raum: der Freund kommt ueber seinen "PLAY AGAIN"-Button von selbst nach.
+		searching_label.text = "Waiting for your friend..." if code.contains("-") else "Send the link to a friend"
 	elif is_host:
 		searching_label.text = "Waiting for more players..."
 	else:

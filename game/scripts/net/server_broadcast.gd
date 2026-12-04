@@ -655,11 +655,11 @@ func net_event(event_name: String, args: Array) -> void:
 		"result":
 			var left_won: bool = args[0]
 			if hud:
-				hud.show_match_result(left_won)
+				var reason: String = ""
 				if _left_slot >= 0 and _left_slot != MatchConfig.online_slot:
 					var mate: bool = _team_of(_left_slot) == _team_of(MatchConfig.online_slot)
-					var who: String = "TEAMMATE" if mate else "OPPONENT"
-					hud.show_banner("%s LEFT\n%s" % [who, hud.match_result_label.text])
+					reason = "YOUR TEAMMATE LEFT" if mate else "YOUR OPPONENT LEFT"
+				hud.show_match_result(left_won, left_won == _i_am_left(), reason)
 
 func _i_am_left() -> bool:
 	return _team_of(MatchConfig.online_slot) == 0

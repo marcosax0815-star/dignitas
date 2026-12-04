@@ -67,7 +67,7 @@ func is_active() -> bool:
 ## Spielmenue/Optionen offen -> Touch-Steuerung aus (die Buttons dort sollen gehen).
 func _menu_open() -> bool:
 	var hud: Node = get_parent()
-	for n in ["LeaveMenuPanel", "OptionsPanel", "ControlsPanel"]:
+	for n in ["LeaveMenuPanel", "OptionsPanel", "ControlsPanel", "MatchEndScreen"]:
 		var panel: Node = hud.get_node_or_null(n)
 		if panel and panel.visible:
 			return true

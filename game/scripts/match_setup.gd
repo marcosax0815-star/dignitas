@@ -54,16 +54,16 @@ func _setup_offline(s: float) -> void:
 
 	if MatchConfig.mode == "3v3":
 		var teammate1 := _spawn_ai(Vector2(640, 260) * s, left_goal_x, right_goal_x)
-		teammate1.color = teammate_color
+		teammate1.color = OWN_COLOR
 		var teammate2 := _spawn_ai(Vector2(640, 1180) * s, left_goal_x, right_goal_x)
-		teammate2.color = teammate_color
+		teammate2.color = OWN_COLOR
 		# Nur die drei gegnerischen 3v3-KIs sind "elite" - die Mitspieler bleiben normal.
 		_spawn_ai(Vector2(1920, 260) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
 		_spawn_ai(Vector2(1920, 720) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
 		_spawn_ai(Vector2(1920, 1180) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
 	elif MatchConfig.mode == "2v2":
 		var teammate := _spawn_ai(Vector2(640, 300) * s, left_goal_x, right_goal_x)
-		teammate.color = teammate_color
+		teammate.color = OWN_COLOR
 		# Nur die beiden gegnerischen 2v2-KIs sind "elite" - der Mitspieler bleibt normal.
 		_spawn_ai(Vector2(1920, 500) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
 		_spawn_ai(Vector2(1920, 940) * s, right_goal_x, left_goal_x, true).color = OPPONENT_COLOR
@@ -141,13 +141,11 @@ func _setup_online(s: float) -> void:
 		var team: String = _team_for_slot(slot)
 		var own_x: float = left_goal_x if team == "left" else right_goal_x
 		var target_x: float = right_goal_x if team == "left" else left_goal_x
-		# Aus Sicht dieses Rechners: man selbst ist immer schwarz, ein Mitspieler hellblau (wie
-		# offline die KI-Mitspieler), die Gegner weiss.
+		# Aus Sicht dieses Rechners: das eigene Team (man selbst + Mitspieler) ist schwarz, die
+		# Gegner weiss.
 		var tint: Color = OPPONENT_COLOR
-		if slot == local_slot:
+		if slot == local_slot or team == my_team:
 			tint = OWN_COLOR
-		elif team == my_team:
-			tint = teammate_color
 		var is_local: bool = not is_server and slot == local_slot
 		if slot in MatchConfig.online_ai_slots:
 			# Diesen Platz spielt die KI (Entscheidungen nur auf dem Server, die Clients bekommen

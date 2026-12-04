@@ -56,6 +56,10 @@ func create_room(mode: String) -> void:
 func join_room(code: String) -> void:
 	_connect_with({"type": "join_room", "code": code, "version": NetVersion.VALUE, "name": MatchConfig.player_name})
 
+## Revanche: Raum mit festem Code betreten - gibt es ihn noch nicht, wird er erstellt.
+func rematch_room(code: String, mode: String) -> void:
+	_connect_with({"type": "rematch_room", "code": code, "mode": mode, "version": NetVersion.VALUE, "name": MatchConfig.player_name})
+
 ## Host startet den Raum vorzeitig (2v2 mit 2-3 Spielern, Rest spielt die KI).
 func start_room() -> void:
 	if _searching and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:

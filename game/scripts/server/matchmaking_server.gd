@@ -223,7 +223,7 @@ func _poll_ws_clients() -> void:
 
 func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 	var type: String = msg.get("type", "")
-	if type in ["find_match", "create_room", "join_room"] and not _version_ok(client, msg):
+	if type in ["find_match", "create_room", "join_room", "rematch_room"] and not _version_ok(client, msg):
 		return
 	if msg.has("name"):
 		client["name"] = MatchConfig.clean_name(str(msg.get("name", "")))
@@ -269,6 +269,35 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 			_start_room(code2)
 		else:
 			_send_room_update(code2)
+	elif type == "rematch_room":
+		# Revanche: fester Code (alter Code + "-2" ...). Gibt es den Raum schon -> beitreten,
+		# sonst mit genau diesem Code erstellen.
+		var code4: String = _clean_room_code(str(msg.get("code", "")))
+		if code4.is_empty():
+			_send(client.ws, {"type": "error", "reason": "room_not_found"})
+			return
+		if rooms.has(code4):
+			if client.get("room", "") == code4:
+				_send_room_update(code4)
+				return
+			var room4: Dictionary = rooms[code4]
+			if room4.clients.size() >= _room_needed(room4.mode):
+				_send(client.ws, {"type": "error", "reason": "room_full"})
+				return
+			_leave_queues_and_room(client)
+			room4.clients.append(client)
+			client["room"] = code4
+			if room4.clients.size() >= _room_needed(room4.mode):
+				_start_room(code4)
+			else:
+				_send_room_update(code4)
+		else:
+			_leave_queues_and_room(client)
+			var mode4: String = "2v2" if msg.get("mode", "1v1") == "2v2" else "1v1"
+			rooms[code4] = {"mode": mode4, "clients": [client], "created": Time.get_ticks_msec() / 1000.0}
+			client["room"] = code4
+			print("matchmaking_server: Revanche-Raum ", code4, " (", mode4, ") erstellt")
+			_send_room_update(code4)
 	elif type == "start_room":
 		# Nur der Host, und erst ab 2 Spielern (Rest fuellt die KI auf).
 		var code3: String = client.get("room", "")
@@ -288,6 +317,14 @@ func _version_ok(client: Dictionary, msg: Dictionary) -> bool:
 	return false
 
 # --- Private Raeume -------------------------------------------------------------------------
+
+## Nur Buchstaben, Ziffern und "-", hoechstens 16 Zeichen.
+func _clean_room_code(code: String) -> String:
+	var out: String = ""
+	for ch in code.strip_edges().to_upper():
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "-":
+			out += ch
+	return out.left(16)
 
 func _room_needed(mode: String) -> int:
 	return 4 if mode == "2v2" else 2

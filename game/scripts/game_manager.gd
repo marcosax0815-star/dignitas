@@ -46,6 +46,8 @@ func _ready() -> void:
 	call_deferred("_refresh_match_time_display")
 	if hud:
 		hud.leave_game_requested.connect(_on_leave_game_requested)
+		if hud.has_signal("play_again_requested"):
+			hud.play_again_requested.connect(_on_play_again_requested)
 
 ## Die Spielzeit laeuft nur waehrend regulaerer, ungestoerter Spielzeit weiter - waehrend ein
 ## Tor-Wiederholung/Countdown laeuft (round_transitioning), bleibt sie stehen, damit ein Tor
@@ -118,6 +120,25 @@ func _on_leave_game_requested() -> void:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+
+## Siegerbildschirm "PLAY AGAIN": offline gleich nochmal dasselbe Match; nach einer Online-Suche
+## direkt neu suchen; nach einem privaten Raum Revanche mit denselben Leuten (neuer Raum, den
+## beide automatisch betreten).
+func _on_play_again_requested() -> void:
+	Analytics.event("Nochmal spielen", {"art": MatchConfig.last_entry, "modus": MatchConfig.mode})
+	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT and multiplayer.multiplayer_peer:
+		multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = null
+	match MatchConfig.last_entry:
+		"search":
+			MatchConfig.menu_action = "search"
+			get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		"room":
+			MatchConfig.menu_action = "rematch"
+			get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+		_:
+			MatchConfig.session_kind = MatchConfig.SessionKind.OFFLINE
+			get_tree().change_scene_to_file("res://scenes/Main.tscn")
 
 ## Nur Server: ein Spieler hat das Match verlassen -> sein Team verliert sofort.
 func forfeit(leaver_slot: int, leaver_team_is_left: bool) -> void:

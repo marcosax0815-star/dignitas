@@ -33,6 +33,21 @@ var online_ai_slots: Array = []
 ## Einladungslink (?room=CODE) wurde schon benutzt - nach dem Match nicht nochmal beitreten.
 var room_link_used: bool = false
 
+## Woher das letzte Match kam ("offline", "search" = Online-Suche, "room" = privater Raum) -
+## bestimmt, was "PLAY AGAIN" auf dem Siegerbildschirm macht.
+var last_entry: String = "offline"
+## Code des letzten privaten Raums (fuer die Revanche).
+var last_room_code: String = ""
+## Auftrag ans Hauptmenue beim naechsten Oeffnen: "" / "search" / "rematch".
+var menu_action: String = ""
+
+## Naechster Revanche-Raum: ABCD -> ABCD-2 -> ABCD-3 ... (beide Spieler rechnen gleich).
+func rematch_code(code: String) -> String:
+	var dash: int = code.rfind("-")
+	if dash > 0 and code.substr(dash + 1).is_valid_int():
+		return "%s-%d" % [code.substr(0, dash), int(code.substr(dash + 1)) + 1]
+	return code + "-2"
+
 ## Eigener Spielername (im Hauptmenue gewaehlt, im Browser gespeichert). Leer = noch keiner.
 var player_name: String = ""
 ## Namen aller Online-Slots (vom Matchmaking-Server, Index = Slot).
