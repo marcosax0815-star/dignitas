@@ -74,6 +74,16 @@ const DASH_COOLDOWN_TICKS: int = 180 ## 1.5 s
 const TRAP_TICKS: int = 18           ## 0.15 s
 const SHOOT_BUFFER_TICKS: int = 10   ## 0.08 s
 const TRAP_RETENTION: int = 100000   ## 0.1
+## Annehmen: der Ball kommt noch angeflogen und bleibt so weit VOR der Figur liegen (statt in sie
+## hineinzuprallen) - die Figur wird dadurch nicht abgebremst und behaelt ihren Schwung.
+const TRAP_GAP: int = 3 * P
+## Schuss direkt gegen eine Wand (Ball klemmt zwischen Figur und Wand): statt dass der Ball
+## zwischen Wand und Figur hin und her springt, stoesst man sich mit dem Ball zusammen ab.
+const WALL_KICK_PROBE: int = 20 * P     ## so weit voraus wird nach einer Wand gesucht
+const WALL_KICK_MIN_DEPTH: int = 10 * P ## so tief muesste der Ball dort in der Wand stecken
+const WALL_KICK_SPEED: int = 420 * P    ## Rueckstoss-Geschwindigkeit der Figur
+const WALL_KICK_TICKS: int = 12         ## 0.1 s lang fest (Eingabe kann ihn nicht sofort abwuergen)
+const WALL_KICK_BALL: int = 1080000     ## Ball 8 % schneller -> bleibt an der Figur dran
 ## Wie stark der Ball beim Beruehren in Laufrichtung mitgezogen wird ("Kleben"). War 350.
 const CONTACT_PULL_PER_TICK: int = (260 * P) / TICK_RATE
 const DRIBBLE_MULT: int = 900000     ## 0.9
@@ -448,6 +458,9 @@ func _ball_contact(i: int, b: int, ball_frozen: bool) -> void:
 	if ball_frozen:
 		state[b + U_TOUCHING] = 0
 		return
+	if state[b + U_TRAP_T] > 0 and state[b + U_TOUCHING] == 0 and _try_trap_catch(i, b):
+		state[b + U_TOUCHING] = 0
+		return
 	var dx: int = state[B_X] - state[b + U_X]
 	var dy: int = state[B_Y] - state[b + U_Y]
 	var reach: int = UNIT_RADIUS + BALL_RADIUS + TOUCH_TOLERANCE
@@ -455,18 +468,48 @@ func _ball_contact(i: int, b: int, ball_frozen: bool) -> void:
 	if touching:
 		_record_touch(i)
 		if state[b + U_TOUCHING] == 0 and state[b + U_TRAP_T] > 0:
-			state[B_VX] = state[B_VX] * TRAP_RETENTION / N
-			state[B_VY] = state[B_VY] * TRAP_RETENTION / N
+			# Rest-Fall (Ball war schon dran): Geschwindigkeit RELATIV zur Figur fast auf 0 -
+			# wer laeuft, nimmt den Ball mit, statt ihn stehen zu lassen.
+			state[B_VX] = state[b + U_VX] + (state[B_VX] - state[b + U_VX]) * TRAP_RETENTION / N
+			state[B_VY] = state[b + U_VY] + (state[B_VY] - state[b + U_VY]) * TRAP_RETENTION / N
 			state[b + U_TRAP_T] = 0
 		else:
 			_vel_toward(B_VX, state[b + U_VX], state[b + U_VY], CONTACT_PULL_PER_TICK)
 	state[b + U_TOUCHING] = 1 if touching else 0
 
+## Annehmen: Wuerde der Ball in diesem Tick naeher als TRAP_GAP herankommen, wird er knapp vor
+## der Figur "abgelegt" und laeuft ab jetzt mit ihrer Geschwindigkeit weiter (steht sie, bleibt
+## er liegen). Es gibt keinen Zusammenprall mehr - die Figur behaelt ihren Schwung.
+func _try_trap_catch(i: int, b: int) -> bool:
+	var dx: int = state[B_X] - state[b + U_X]
+	var dy: int = state[B_Y] - state[b + U_Y]
+	var dist: int = isqrt(dx * dx + dy * dy)
+	if dist == 0:
+		return false
+	var nx: int = dx * N / dist
+	var ny: int = dy * N / dist
+	# Annaeherungsgeschwindigkeit (Ball relativ zur Figur, positiv = kommt naeher).
+	var closing: int = -((state[B_VX] - state[b + U_VX]) * nx + (state[B_VY] - state[b + U_VY]) * ny) / N
+	if closing <= 0:
+		return false
+	var gap: int = dist - UNIT_RADIUS - BALL_RADIUS
+	if gap - closing / TICK_RATE > TRAP_GAP:
+		return false
+	var place: int = UNIT_RADIUS + BALL_RADIUS + clampi(gap, 0, TRAP_GAP)
+	state[B_X] = state[b + U_X] + nx * place / N
+	state[B_Y] = state[b + U_Y] + ny * place / N
+	state[B_VX] = state[b + U_VX]
+	state[B_VY] = state[b + U_VY]
+	state[b + U_TRAP_T] = 0
+	_record_touch(i)
+	return true
+
 func _process_shoot(i: int, b: int, ball_frozen: bool) -> void:
 	if state[b + U_SHOOT_T] <= 0:
 		return
 	if not ball_frozen and _in_kick_range(b):
-		_kick(i, b, N)
+		if not _try_wall_kick(i, b):
+			_kick(i, b, N)
 		state[b + U_SHOOT_T] = 0
 	else:
 		state[b + U_SHOOT_T] -= 1
@@ -494,6 +537,89 @@ func _kick(i: int, b: int, power: int) -> void:
 	var dv: int = KICK_IMPULSE * power / N
 	state[B_VX] += nx * dv / N
 	state[B_VY] += ny * dv / N
+
+## Schuss in eine Wand, an der der Ball schon (fast) anliegt: Figur stoesst sich ab (kurz feste
+## Rueckwaerts-Geschwindigkeit ueber die Dash-Felder), der Ball kommt mit und bleibt an ihr dran.
+func _try_wall_kick(i: int, b: int) -> bool:
+	var dx: int = state[B_X] - state[b + U_X]
+	var dy: int = state[B_Y] - state[b + U_Y]
+	var dist: int = isqrt(dx * dx + dy * dy)
+	var nx: int = N
+	var ny: int = 0
+	if dist > 0:
+		nx = dx * N / dist
+		ny = dy * N / dist
+	var bx: int = state[B_X]
+	var by: int = state[B_Y]
+	var depth_now: int = _ball_wall_depth(bx, by)
+	var depth_ahead: int = _ball_wall_depth(bx + nx * WALL_KICK_PROBE / N, by + ny * WALL_KICK_PROBE / N)
+	if depth_ahead - depth_now < WALL_KICK_MIN_DEPTH:
+		return false
+	events.append(["kick", i, state[B_VX], state[B_VY]])
+	_record_touch(i)
+	# Figur: feste Rueckstoss-Geschwindigkeit fuer WALL_KICK_TICKS (wie ein kurzer Dash rueckwaerts).
+	state[b + U_DDX] = -nx * WALL_KICK_SPEED / DASH_SPEED
+	state[b + U_DDY] = -ny * WALL_KICK_SPEED / DASH_SPEED
+	state[b + U_DASH_T] = WALL_KICK_TICKS
+	state[b + U_VX] = -nx * WALL_KICK_SPEED / N
+	state[b + U_VY] = -ny * WALL_KICK_SPEED / N
+	# Ball: gleiche Richtung, minimal schneller - drueckt sanft gegen die Figur statt wegzufliegen.
+	state[B_VX] = state[b + U_VX] * WALL_KICK_BALL / N
+	state[B_VY] = state[b + U_VY] * WALL_KICK_BALL / N
+	return true
+
+## Wie tief ein Ball an Position (px, py) in Waenden/Pfosten/Ecken stecken wuerde (0 = frei).
+func _ball_wall_depth(px: int, py: int) -> int:
+	var r: int = BALL_RADIUS
+	var deepest: int = 0
+	var nc: int = _circ_f.size()
+	var ci: int = 0
+	while ci < nc:
+		if (_circ_f[ci + 4] & MASK_BALL) != 0:
+			var cx: int = px - _circ_f[ci]
+			var cy: int = py - _circ_f[ci + 1]
+			var rs: int = r + _circ_f[ci + 2]
+			var d2: int = cx * cx + cy * cy
+			if d2 < rs * rs:
+				deepest = maxi(deepest, rs - isqrt(d2))
+		ci += 5
+	var nr: int = _rect_f.size()
+	var ri: int = 0
+	while ri < nr:
+		var w0: int = _rect_f[ri]
+		var w1: int = _rect_f[ri + 1]
+		var w2: int = _rect_f[ri + 2]
+		var w3: int = _rect_f[ri + 3]
+		var w5: int = _rect_f[ri + 5]
+		ri += 6
+		if (w5 & MASK_BALL) == 0:
+			continue
+		var qx: int = clampi(px, w0 - w2, w0 + w2)
+		var qy: int = clampi(py, w1 - w3, w1 + w3)
+		var ex: int = px - qx
+		var ey: int = py - qy
+		var e2: int = ex * ex + ey * ey
+		if e2 == 0:
+			deepest = maxi(deepest, r * 2)
+		elif e2 < r * r:
+			deepest = maxi(deepest, r - isqrt(e2))
+	var n: int = _corn_f.size()
+	var k: int = 0
+	while k < n:
+		var c0: int = _corn_f[k]
+		var c1: int = _corn_f[k + 1]
+		var c2: int = _corn_f[k + 2]
+		var c3: int = _corn_f[k + 3]
+		var c4: int = _corn_f[k + 4]
+		k += 6
+		if (px - c0) * c3 >= 0 or (py - c1) * c4 >= 0:
+			continue
+		var fx: int = c0 - px
+		var fy: int = c1 - py
+		var over: int = isqrt(fx * fx + fy * fy) - (c2 - r)
+		if over > 0:
+			deepest = maxi(deepest, over)
+	return deepest
 
 func _record_touch(i: int) -> void:
 	state[G_PREV_TOUCHER] = state[G_LAST_TOUCHER]
