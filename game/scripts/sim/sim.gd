@@ -74,24 +74,15 @@ const DASH_COOLDOWN_TICKS: int = 180 ## 1.5 s
 const TRAP_TICKS: int = 18           ## 0.15 s
 const SHOOT_BUFFER_TICKS: int = 10   ## 0.08 s
 const TRAP_RETENTION: int = 100000   ## 0.1
-## Annehmen: der Ball kommt noch angeflogen und bleibt so weit VOR der Figur liegen (statt in sie
-## hineinzuprallen) - die Figur wird dadurch nicht abgebremst und behaelt ihren Schwung.
-const TRAP_GAP: int = 3 * P
-## Schuss direkt gegen eine Wand (Ball klemmt zwischen Figur und Wand): statt dass der Ball
-## zwischen Wand und Figur hin und her springt, prallen Figur und Ball GLEICH STARK von der Wand
-## ab (gleiche Richtung, gleiche Geschwindigkeit) - der Ball wird dabei nicht gegen die Figur
-## gedrueckt, klebt also nicht.
+## Schuss direkt gegen eine Wand (Ball liegt an der Wand an): Die Figur bekommt zusaetzlich einen
+## Rueckstoss weg von der Wand. Der Rest laeuft ganz normal - der Ball prallt von der Wand zurueck,
+## trifft die schon zuruecklaufende Figur und schiebt sie weiter weg; dadurch fliegen Figur UND
+## Ball weiter als ohne.
 const WALL_KICK_PROBE: int = 20 * P     ## so weit voraus wird nach einer Wand gesucht
 const WALL_KICK_MIN_DEPTH: int = 10 * P ## so tief muesste der Ball dort in der Wand stecken
-const WALL_KICK_SPEED: int = 520 * P    ## Abprall-Geschwindigkeit (Figur und Ball)
-const WALL_KICK_TICKS: int = 16         ## so lange (0.13 s) haelt die Figur den Abprall, egal was gedrueckt wird
+const WALL_KICK_RECOIL: int = 300 * P   ## zusaetzlicher Rueckstoss der Figur
 ## Wie stark der Ball beim Beruehren in Laufrichtung mitgezogen wird ("Kleben"). War 350.
 const CONTACT_PULL_PER_TICK: int = (260 * P) / TICK_RATE
-## Dribbeln: Schiebt man den Ball (er ist in Laufrichtung langsamer als man selbst), springt er
-## schneller als man selbst nach vorne weg - er rollt ein Stueck voraus und man holt ihn wieder
-## ein, statt dass er dauerhaft vorne "klebt".
-const TOUCH_PUSH: int = 1300000          ## Ball mindestens 1.3x so schnell wie die Figur (in Laufrichtung)
-const TOUCH_PUSH_MIN_SPEED: int = 120 * P ## erst ab dieser Laufgeschwindigkeit Richtung Ball
 const DRIBBLE_MULT: int = 900000     ## 0.9
 const TOUCH_TOLERANCE: int = 1 * P   ## Kontakt gilt auch bei minimalem Abstand nach Abprall
 
@@ -385,8 +376,8 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		if (inp & IN_DASH) != 0:
 			_try_dash(b, dx, dy)
 
-	# Langsamer beim Dribbeln (wie player.gd) - auch wenn der Ball gerade ein Stueck vorausrollt.
-	var mult: int = DRIBBLE_MULT if (human and _ball_near(b)) else N
+	# Langsamer beim Dribbeln (wie player.gd).
+	var mult: int = DRIBBLE_MULT if (human and state[b + U_TOUCHING] != 0) else N
 	_move(i, b, dx, dy, mult)
 	if human:
 		_process_dash(b)
@@ -396,16 +387,6 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		var power: int = (inp >> IN_POWER_SHIFT) & 1023
 		if power > 0 and not ball_frozen:
 			_kick(i, b, power * 1000)
-
-## Ball in Dribbel-Naehe (beruehrt oder hoechstens DRIBBLE_NEAR vorausgerollt).
-const DRIBBLE_NEAR: int = 24 * P
-func _ball_near(b: int) -> bool:
-	if state[G_BALL_FROZEN] != 0:
-		return false
-	var dx: int = state[B_X] - state[b + U_X]
-	var dy: int = state[B_Y] - state[b + U_Y]
-	var reach: int = UNIT_RADIUS + BALL_RADIUS + DRIBBLE_NEAR
-	return dx * dx + dy * dy <= reach * reach
 
 func _move(i: int, b: int, d0: int, d1: int, mult: int) -> void:
 	var vx: int = state[b + U_VX]
@@ -474,80 +455,26 @@ func _ball_contact(i: int, b: int, ball_frozen: bool) -> void:
 	if ball_frozen:
 		state[b + U_TOUCHING] = 0
 		return
-	if state[b + U_TRAP_T] > 0 and state[b + U_TOUCHING] == 0 and _try_trap_catch(i, b):
-		state[b + U_TOUCHING] = 0
-		return
 	var dx: int = state[B_X] - state[b + U_X]
 	var dy: int = state[B_Y] - state[b + U_Y]
 	var reach: int = UNIT_RADIUS + BALL_RADIUS + TOUCH_TOLERANCE
 	var touching: bool = dx * dx + dy * dy <= reach * reach
 	if touching:
 		_record_touch(i)
-		if state[b + U_TRAP_T] <= 0:
-			_touch_push(b, dx, dy)
 		if state[b + U_TOUCHING] == 0 and state[b + U_TRAP_T] > 0:
-			# Rest-Fall (Ball war schon dran): Geschwindigkeit RELATIV zur Figur fast auf 0 -
-			# wer laeuft, nimmt den Ball mit, statt ihn stehen zu lassen.
-			state[B_VX] = state[b + U_VX] + (state[B_VX] - state[b + U_VX]) * TRAP_RETENTION / N
-			state[B_VY] = state[b + U_VY] + (state[B_VY] - state[b + U_VY]) * TRAP_RETENTION / N
+			state[B_VX] = state[B_VX] * TRAP_RETENTION / N
+			state[B_VY] = state[B_VY] * TRAP_RETENTION / N
 			state[b + U_TRAP_T] = 0
 		else:
 			_vel_toward(B_VX, state[b + U_VX], state[b + U_VY], CONTACT_PULL_PER_TICK)
 	state[b + U_TOUCHING] = 1 if touching else 0
 
-## Beim Schieben: Ball in Laufrichtung (Richtung Figur -> Ball) auf TOUCH_PUSH-mal die
-## Geschwindigkeit der Figur bringen.
-func _touch_push(b: int, dx: int, dy: int) -> void:
-	var dist: int = isqrt(dx * dx + dy * dy)
-	if dist == 0:
-		return
-	var nx: int = dx * N / dist
-	var ny: int = dy * N / dist
-	var u_n: int = (state[b + U_VX] * nx + state[b + U_VY] * ny) / N
-	if u_n < TOUCH_PUSH_MIN_SPEED:
-		return
-	var b_n: int = (state[B_VX] * nx + state[B_VY] * ny) / N
-	# Nur beim Schieben (Ball rollt nicht auf einen zu) - entgegenkommende Baelle prallen normal ab.
-	if b_n >= u_n or b_n < 0:
-		return
-	var want: int = u_n * TOUCH_PUSH / N
-	if b_n < want:
-		state[B_VX] += nx * (want - b_n) / N
-		state[B_VY] += ny * (want - b_n) / N
-
-## Annehmen: Wuerde der Ball in diesem Tick naeher als TRAP_GAP herankommen, wird er knapp vor
-## der Figur "abgelegt" und laeuft ab jetzt mit ihrer Geschwindigkeit weiter (steht sie, bleibt
-## er liegen). Es gibt keinen Zusammenprall mehr - die Figur behaelt ihren Schwung.
-func _try_trap_catch(i: int, b: int) -> bool:
-	var dx: int = state[B_X] - state[b + U_X]
-	var dy: int = state[B_Y] - state[b + U_Y]
-	var dist: int = isqrt(dx * dx + dy * dy)
-	if dist == 0:
-		return false
-	var nx: int = dx * N / dist
-	var ny: int = dy * N / dist
-	# Annaeherungsgeschwindigkeit (Ball relativ zur Figur, positiv = kommt naeher).
-	var closing: int = -((state[B_VX] - state[b + U_VX]) * nx + (state[B_VY] - state[b + U_VY]) * ny) / N
-	if closing <= 0:
-		return false
-	var gap: int = dist - UNIT_RADIUS - BALL_RADIUS
-	if gap - closing / TICK_RATE > TRAP_GAP:
-		return false
-	var place: int = UNIT_RADIUS + BALL_RADIUS + clampi(gap, 0, TRAP_GAP)
-	state[B_X] = state[b + U_X] + nx * place / N
-	state[B_Y] = state[b + U_Y] + ny * place / N
-	state[B_VX] = state[b + U_VX]
-	state[B_VY] = state[b + U_VY]
-	state[b + U_TRAP_T] = 0
-	_record_touch(i)
-	return true
-
 func _process_shoot(i: int, b: int, ball_frozen: bool) -> void:
 	if state[b + U_SHOOT_T] <= 0:
 		return
 	if not ball_frozen and _in_kick_range(b):
-		if not _try_wall_kick(i, b):
-			_kick(i, b, N)
+		_wall_kick_recoil(b)
+		_kick(i, b, N)
 		state[b + U_SHOOT_T] = 0
 	else:
 		state[b + U_SHOOT_T] -= 1
@@ -576,35 +503,21 @@ func _kick(i: int, b: int, power: int) -> void:
 	state[B_VX] += nx * dv / N
 	state[B_VY] += ny * dv / N
 
-## Schuss in eine Wand, an der der Ball schon (fast) anliegt: Figur und Ball prallen gleich stark
-## zurueck (die Figur haelt den Abprall kurz fest ueber die Dash-Felder).
-func _try_wall_kick(i: int, b: int) -> bool:
+## Liegt der Ball in Schussrichtung an einer Wand an: Figur zusaetzlich von der Wand wegstossen.
+func _wall_kick_recoil(b: int) -> void:
 	var dx: int = state[B_X] - state[b + U_X]
 	var dy: int = state[B_Y] - state[b + U_Y]
 	var dist: int = isqrt(dx * dx + dy * dy)
-	var nx: int = N
-	var ny: int = 0
-	if dist > 0:
-		nx = dx * N / dist
-		ny = dy * N / dist
-	var bx: int = state[B_X]
-	var by: int = state[B_Y]
-	var depth_now: int = _ball_wall_depth(bx, by)
-	var depth_ahead: int = _ball_wall_depth(bx + nx * WALL_KICK_PROBE / N, by + ny * WALL_KICK_PROBE / N)
+	if dist == 0:
+		return
+	var nx: int = dx * N / dist
+	var ny: int = dy * N / dist
+	var depth_now: int = _ball_wall_depth(state[B_X], state[B_Y])
+	var depth_ahead: int = _ball_wall_depth(state[B_X] + nx * WALL_KICK_PROBE / N, state[B_Y] + ny * WALL_KICK_PROBE / N)
 	if depth_ahead - depth_now < WALL_KICK_MIN_DEPTH:
-		return false
-	events.append(["kick", i, state[B_VX], state[B_VY]])
-	_record_touch(i)
-	# Figur: feste Abprall-Geschwindigkeit fuer WALL_KICK_TICKS (wie ein kurzer Dash rueckwaerts).
-	state[b + U_DDX] = -nx * WALL_KICK_SPEED / DASH_SPEED
-	state[b + U_DDY] = -ny * WALL_KICK_SPEED / DASH_SPEED
-	state[b + U_DASH_T] = WALL_KICK_TICKS
-	state[b + U_VX] = -nx * WALL_KICK_SPEED / N
-	state[b + U_VY] = -ny * WALL_KICK_SPEED / N
-	# Ball: genau der gleiche Abprall wie die Figur.
-	state[B_VX] = state[b + U_VX]
-	state[B_VY] = state[b + U_VY]
-	return true
+		return
+	state[b + U_VX] -= nx * WALL_KICK_RECOIL / N
+	state[b + U_VY] -= ny * WALL_KICK_RECOIL / N
 
 ## Wie tief ein Ball an Position (px, py) in Waenden/Pfosten/Ecken stecken wuerde (0 = frei).
 func _ball_wall_depth(px: int, py: int) -> int:
