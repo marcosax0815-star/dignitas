@@ -47,8 +47,6 @@ func _ready() -> void:
 
 func set_player_name(n: String) -> void:
 	player_name = clean_name(n)
-	if player_name.is_empty():
-		player_name = "Player"
 	var cfg := ConfigFile.new()
 	cfg.load(PROFILE_PATH)
 	cfg.set_value("player", "name", player_name)

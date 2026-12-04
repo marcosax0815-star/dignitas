@@ -11,12 +11,10 @@ var _layout_offset := Vector2.ZERO
 @onready var multiplayer_button: Button = $MultiplayerButton
 @onready var options_button: Button = $OptionsButton
 @onready var friends_button: Button = $FriendsButton
-@onready var name_button: Button = $NameButton
-@onready var name_panel: Panel = $NamePanel
-@onready var name_edit: LineEdit = $NamePanel/NameEdit
-@onready var name_ok_button: Button = $NamePanel/NameOkButton
-## Einladungslink, der erst nach der Namenswahl betreten wird.
-var _pending_room_code: String = ""
+## Namens-Leiste oben rechts (in _create_name_bar gebaut).
+var _name_bar: Control = null
+var name_edit: LineEdit = null
+var _name_edit_hint: Label = null
 @onready var friends_panel: Control = $FriendsPanel
 @onready var friends_back_button: Button = $FriendsPanel/FriendsBackButton
 @onready var mode_panel: Control = $ModePanel
@@ -70,6 +68,7 @@ var _connect_resolved: bool = false
 
 func _ready() -> void:
 	_create_discord_button()
+	_create_name_bar()
 	mode_panel.visible = false
 	options_panel.visible = false
 	controls_panel.visible = false
@@ -99,12 +98,6 @@ func _ready() -> void:
 	start_room_button.pressed.connect(func() -> void: matchmaking_client.start_room())
 	search_cancel_button.pressed.connect(_on_search_cancel_pressed)
 	_style_link_box()
-	_style_line_edit(name_edit)
-	name_button.pressed.connect(_open_name_panel)
-	name_ok_button.pressed.connect(_confirm_name)
-	name_edit.text_submitted.connect(func(_t: String) -> void: _confirm_name())
-	name_edit.gui_input.connect(_on_name_edit_input)
-	_update_name_button()
 
 	matchmaking_client.search_status.connect(_on_search_status)
 	matchmaking_client.match_found.connect(_on_match_found)
@@ -119,10 +112,6 @@ func _ready() -> void:
 
 	# Ohne laufenden Online-Server wuerde der Multiplayer-Button nur ins Leere verbinden -
 	# deshalb gesperrt, bis NetConfig.ONLINE_ENABLED gesetzt ist.
-	# Erster Start: zuerst einen Namen waehlen lassen.
-	if MatchConfig.player_name.is_empty() and not MatchConfig.showcase:
-		_open_name_panel()
-
 	if not NetConfig.ONLINE_ENABLED:
 		multiplayer_button.disabled = true
 		multiplayer_button.text = "Multiplayer (bald)"
@@ -134,10 +123,7 @@ func _ready() -> void:
 	var code: String = _room_code_from_url()
 	if not code.is_empty() and not MatchConfig.room_link_used:
 		MatchConfig.room_link_used = true
-		if name_panel.visible:
-			_pending_room_code = code
-		else:
-			_join_room(code)
+		_join_room(code)
 
 var _menu_scale: float = 1.0
 var _scaled_controls: Array = []
@@ -147,7 +133,7 @@ var _scaled_controls: Array = []
 func _set_scale_pivots() -> void:
 	var center: Vector2 = DESIGN_SIZE / 2.0
 	for child in get_children():
-		if child == background or child == _discord_button or not (child is Control):
+		if child == background or child == _discord_button or child == _name_bar or not (child is Control):
 			continue
 		if child is Panel:
 			for inner in child.get_children():
@@ -171,7 +157,7 @@ func _relayout() -> void:
 			for inner in child.get_children():
 				if inner is Control:
 					inner.position += delta
-		elif child is Control and child != background and child != _discord_button:
+		elif child is Control and child != background and child != _discord_button and child != _name_bar:
 			child.position += delta
 	_layout_offset = new_offset
 	# Handy: Menue etwas groesser (um die Bildschirmmitte, damit es nicht ueber den Rand waechst).
@@ -184,6 +170,10 @@ func _relayout() -> void:
 		# Sichtbare Groesse waechst um die Mitte (pivot) - rechte untere Ecke bleibt am Rand.
 		var grow: Vector2 = _discord_button.size * (_menu_scale - 1.0) / 2.0
 		_discord_button.position = visible_size - _discord_button.size - Vector2(36, 32) * _menu_scale - grow
+	if _name_bar:
+		# Oben rechts in der Ecke; waechst auf dem Handy von dieser Ecke aus nach links/unten.
+		_name_bar.scale = Vector2(_menu_scale, _menu_scale)
+		_name_bar.position = Vector2(visible_size.x - 32.0 * _menu_scale - _name_bar.size.x, 26.0 * _menu_scale)
 	background.position = Vector2.ZERO
 	background.size = visible_size
 	if background.material is ShaderMaterial:
@@ -212,7 +202,8 @@ func _create_discord_button() -> void:
 	_discord_button = b
 
 func _hide_front_buttons() -> void:
-	name_button.visible = false
+	if _name_bar:
+		_name_bar.visible = false
 	title_label.visible = false
 	play_offline_button.visible = false
 	multiplayer_button.visible = false
@@ -220,7 +211,8 @@ func _hide_front_buttons() -> void:
 	options_button.visible = false
 
 func _show_front_buttons() -> void:
-	name_button.visible = true
+	if _name_bar:
+		_name_bar.visible = true
 	title_label.visible = true
 	play_offline_button.visible = true
 	multiplayer_button.visible = true
@@ -470,38 +462,71 @@ func _show_copied() -> void:
 
 # --- Spielername ----------------------------------------------------------------------------
 
-func _update_name_button() -> void:
-	var n: String = MatchConfig.player_name if not MatchConfig.player_name.is_empty() else "Player"
-	name_button.text = "Name: %s   (change)" % n
-
-func _open_name_panel() -> void:
-	_hide_front_buttons()
-	mode_panel.visible = false
-	mp_mode_panel.visible = false
-	friends_panel.visible = false
-	name_edit.text = MatchConfig.player_name
-	name_panel.visible = true
+## Leiste oben rechts: "NAME" + Eingabefeld. Am PC direkt reinklicken und tippen (Enter oder
+## wegklicken speichert), am Handy oeffnet Antippen ein Eingabefenster des Browsers.
+func _create_name_bar() -> void:
+	var bar := PanelContainer.new()
+	bar.name = "NameBar"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.05, 0.08, 0.85)
+	sb.border_color = Color(1, 1, 1, 0.55)
+	sb.set_border_width_all(2)
+	sb.skew = Vector2(0.3, 0)
+	sb.content_margin_left = 26
+	sb.content_margin_right = 26
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	bar.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	bar.add_child(row)
+	var tag := Label.new()
+	tag.text = "NAME"
+	tag.add_theme_font_override("font", preload("res://fonts/Orbitron.ttf"))
+	tag.add_theme_font_size_override("font_size", 14)
+	tag.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag)
+	var le := LineEdit.new()
+	le.custom_minimum_size = Vector2(220, 44)
+	le.max_length = MatchConfig.NAME_MAX_LENGTH
+	le.placeholder_text = "Enter your name"
+	le.text = MatchConfig.player_name
+	le.add_theme_font_override("font", preload("res://fonts/Orbitron.ttf"))
+	le.add_theme_font_size_override("font_size", 20)
+	var empty := StyleBoxEmpty.new()
+	for st in ["normal", "focus", "read_only"]:
+		le.add_theme_stylebox_override(st, empty)
+	le.add_theme_color_override("font_color", Color(1, 1, 1, 0.95))
+	le.add_theme_color_override("font_uneditable_color", Color(1, 1, 1, 0.95))
+	le.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.4))
+	le.mouse_default_cursor_shape = Control.CURSOR_IBEAM
+	le.text_submitted.connect(func(_t: String) -> void: le.release_focus())
+	le.focus_exited.connect(_save_name)
+	le.gui_input.connect(_on_name_edit_input)
 	if _touch_name_input():
-		# Handy: die Godot-Tastatur geht im Browser nicht - Eingabe ueber das Browser-Fenster.
-		name_edit.editable = false
-	else:
-		name_edit.editable = true
-		name_edit.grab_focus()
-		name_edit.caret_column = name_edit.text.length()
+		le.editable = false
+	row.add_child(le)
+	# Kleiner Hinweis, dass man den Namen aendern kann (verschwindet beim Tippen).
+	var hint := Label.new()
+	hint.text = "EDIT"
+	hint.add_theme_font_override("font", preload("res://fonts/Orbitron.ttf"))
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(hint)
+	le.focus_entered.connect(func() -> void: hint.visible = false)
+	le.focus_exited.connect(func() -> void: hint.visible = true)
+	add_child(bar)
+	bar.reset_size()
+	bar.pivot_offset = Vector2(bar.size.x, 0)
+	_name_bar = bar
+	name_edit = le
+	_name_edit_hint = hint
 
-func _confirm_name() -> void:
-	if not name_panel.visible:
-		return
+func _save_name() -> void:
 	MatchConfig.set_player_name(name_edit.text)
-	_update_name_button()
-	name_edit.release_focus()
-	name_panel.visible = false
-	if not _pending_room_code.is_empty():
-		var code: String = _pending_room_code
-		_pending_room_code = ""
-		_join_room(code)
-	else:
-		_show_front_buttons()
+	name_edit.text = MatchConfig.player_name
 
 var _last_name_prompt: int = -10000
 
@@ -521,6 +546,7 @@ func _on_name_edit_input(event: InputEvent) -> void:
 	var r: Variant = JavaScriptBridge.eval("prompt('Your name (max %d letters):', %s)" % [MatchConfig.NAME_MAX_LENGTH, JSON.stringify(name_edit.text)], true)
 	if r is String:
 		name_edit.text = MatchConfig.clean_name(r)
+		_save_name()
 
 ## Dunkles Feld mit duenner weisser Kante, passend zu den Buttons.
 func _style_link_box() -> void:

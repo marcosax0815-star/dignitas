@@ -41,20 +41,6 @@ theme_override_font_sizes/font_size = 64
 horizontal_alignment = 1
 text = "Dignitas"
 
-[node name="NameButton" type="Button" parent="."]
-layout_mode = 0
-offset_left = 450.0
-offset_top = 268.0
-offset_right = 1150.0
-offset_bottom = 318.0
-theme_override_font_sizes/font_size = 18
-theme_override_colors/font_color = Color(1, 1, 1, 0.7)
-theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
-theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
-theme_override_colors/font_focus_color = Color(1, 1, 1, 0.7)
-flat = true
-text = "Player"
-
 [node name="PlayOfflineButton" type="Button" parent="."]
 layout_mode = 0
 offset_left = 610.0
@@ -252,48 +238,6 @@ offset_right = 990.0
 offset_bottom = 690.0
 theme_override_font_sizes/font_size = 18
 text = "Start (AI fills up)"
-
-[node name="NamePanel" type="Panel" parent="."]
-visible = false
-offset_right = 1600.0
-offset_bottom = 900.0
-
-[node name="NameTitleLabel" type="Label" parent="NamePanel"]
-offset_left = 0.0
-offset_top = 270.0
-offset_right = 1600.0
-offset_bottom = 330.0
-theme_override_font_sizes/font_size = 34
-horizontal_alignment = 1
-text = "Choose your name"
-
-[node name="NameHintLabel" type="Label" parent="NamePanel"]
-offset_left = 0.0
-offset_top = 335.0
-offset_right = 1600.0
-offset_bottom = 370.0
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(1, 1, 1, 0.6)
-horizontal_alignment = 1
-text = "It will be shown under your player"
-
-[node name="NameEdit" type="LineEdit" parent="NamePanel"]
-offset_left = 560.0
-offset_top = 395.0
-offset_right = 1040.0
-offset_bottom = 460.0
-theme_override_font_sizes/font_size = 26
-alignment = 1
-max_length = 14
-placeholder_text = "Your name"
-
-[node name="NameOkButton" type="Button" parent="NamePanel"]
-offset_left = 650.0
-offset_top = 495.0
-offset_right = 950.0
-offset_bottom = 565.0
-theme_override_font_sizes/font_size = 24
-text = "OK"
 
 [node name="MatchmakingClient" type="Node" parent="."]
 script = ExtResource("5")
