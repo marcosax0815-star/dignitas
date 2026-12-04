@@ -90,7 +90,25 @@ func take_sim_input() -> int:
 			y = touch.axis.y
 	var v: int = Sim.dir_index_from_axes(x, y) | _pending_actions
 	_pending_actions = 0
+	var aim: int = _hold_aim()
+	if aim >= 0:
+		v |= Sim.IN_HOLD | (aim << Sim.IN_AIM_SHIFT)
 	return v
+
+## Ball halten: rechte Maustaste gedrueckt -> Richtung zur Maus (0..63), am Handy TRAP gehalten
+## -> Richtung des Joysticks. -1 = nicht halten.
+func _hold_aim() -> int:
+	if _in_replay():
+		return -1
+	var dir: Vector2 = Vector2.ZERO
+	var touch: Node = get_tree().get_first_node_in_group("touch_controls")
+	if touch and touch.is_active() and touch.trap_held():
+		dir = touch.hold_dir()
+	elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		dir = get_global_mouse_position() - global_position
+	if dir.length_squared() < 1.0:
+		return -1
+	return posmod(roundi(dir.angle() / (TAU / Sim.AIM_STEPS)), Sim.AIM_STEPS)
 
 ## Vom Touch-Steuerkreuz (Handy): Schuss/Annahme/Dash wie Maus/Leertaste.
 func add_touch_action(bit: int) -> void:

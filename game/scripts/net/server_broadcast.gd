@@ -46,6 +46,9 @@ const CMD_BALL_UNFREEZE: int = 16
 const CMD_REMOVE_FIRST: int = 32
 
 const EVENT_BITS: int = Sim.IN_SHOOT | Sim.IN_TRAP | Sim.IN_DASH
+## Gehaltene Zustaende (gelten weiter, bis sie sich aendern): Richtung + Ball halten mit
+## Halte-Richtung zur Maus.
+const STATE_BITS: int = Sim.IN_DIR_MASK | Sim.IN_HOLD | ((Sim.AIM_STEPS - 1) << Sim.IN_AIM_SHIFT)
 
 const GOAL_EXPLOSION_SCENE: PackedScene = preload("res://scenes/GoalExplosion.tscn")
 
@@ -256,7 +259,7 @@ func _server_physics() -> void:
 		if fut.has(t):
 			var f: int = fut[t]
 			fut.erase(t)
-			_sticky[s] = f & Sim.IN_DIR_MASK
+			_sticky[s] = f & STATE_BITS
 			_pending_ev[s] |= f & EVENT_BITS
 		vec[s] = _sticky[s] | _pending_ev[s]
 		_pending_ev[s] = 0
@@ -290,14 +293,14 @@ func c_input(tick: int, inp: int) -> void:
 	var slot: int = auth.slot_of_peer.get(multiplayer.get_remote_sender_id(), -1)
 	if slot < 0 or slot >= _slots:
 		return
-	inp &= Sim.IN_DIR_MASK | EVENT_BITS
+	inp &= STATE_BITS | EVENT_BITS
 	_margins[slot] = tick - _server_tick
 	if tick > _server_tick:
 		var fut: Dictionary = _future[slot]
 		var prev: int = fut.get(tick, 0)
-		fut[tick] = (inp & Sim.IN_DIR_MASK) | ((prev | inp) & EVENT_BITS)
+		fut[tick] = (inp & STATE_BITS) | ((prev | inp) & EVENT_BITS)
 	else:
-		_sticky[slot] = inp & Sim.IN_DIR_MASK
+		_sticky[slot] = inp & STATE_BITS
 		_pending_ev[slot] |= inp & EVENT_BITS
 
 ## Server: neue Wiederholung -> Stimmen zuruecksetzen.
@@ -417,9 +420,9 @@ func _client_advance() -> void:
 		var own: int = me.take_sim_input()
 		var at: int = t + INPUT_DELAY
 		_local[at] = own
-		if (own & Sim.IN_DIR_MASK) != _last_sent or (own & EVENT_BITS) != 0 or at % MARGIN_EVERY_TICKS == 0:
+		if (own & STATE_BITS) != _last_sent or (own & EVENT_BITS) != 0 or at % MARGIN_EVERY_TICKS == 0:
 			rpc_id(1, "c_input", at, own)
-			_last_sent = own & Sim.IN_DIR_MASK
+			_last_sent = own & STATE_BITS
 	var vec: PackedInt64Array = _predicted_vec(t)
 	apply_cmd(sim, vec[_slots])
 	sim.step(vec.slice(0, _slots))
@@ -438,7 +441,8 @@ func _predicted_vec(t: int) -> PackedInt64Array:
 		if s == _own_slot and _local.has(t):
 			vec[s] = _local[t]
 		else:
-			vec[s] = _last_conf_vec[s] & Sim.IN_DIR_MASK
+			# KI-Plaetze: nur Richtung (in den hoeheren Bits steht dort die Schussstaerke).
+			vec[s] = _last_conf_vec[s] & (Sim.IN_DIR_MASK if s in MatchConfig.online_ai_slots else STATE_BITS)
 	vec[_slots] = 0
 	return vec
 

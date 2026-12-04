@@ -35,6 +35,42 @@ const IN_SHOOT: int = 16
 const IN_TRAP: int = 32
 const IN_DASH: int = 64
 const IN_POWER_SHIFT: int = 8   ## KI-Schuss: Staerke in Promille (0 = kein Schuss)
+## Ball halten (rechte Maustaste gedrueckt halten) - nur Menschen. Die Richtung zur Maus steckt
+## in den Bits ab IN_AIM_SHIFT (0..63 = 64 Richtungen; bei KIs stehen dort die Schussstaerke).
+const IN_HOLD: int = 128
+const IN_AIM_SHIFT: int = 8
+const AIM_STEPS: int = 64
+## Halten: Ball wird zu einem Punkt knapp vor der Figur (Richtung Maus) gezogen - mit begrenzter
+## Kraft, damit es weich aussieht und man ihn bei schnellen Bewegungen/Zweikaempfen verlieren kann.
+const HOLD_GAP: int = 4 * P              ## Abstand vor der Figur
+const HOLD_FULL: int = 18 * P            ## bis zu diesem Abstand volle Kraft ...
+const HOLD_RANGE: int = 40 * P           ## ... danach schwaecher, ab hier gar nicht mehr
+const HOLD_SPRING: int = 10              ## wie stark zum Zielpunkt gezogen wird (pro Sekunde)
+const HOLD_MAX_REL: int = 420 * P        ## so schnell darf der Ball hoechstens um einen herumwandern
+const HOLD_ACCEL_PER_TICK: int = (2100 * P) / TICK_RATE
+const HOLD_MULT: int = 880000            ## Figur ist beim Halten etwas langsamer (0.88)
+## cos/sin der 64 Halte-Richtungen (x 1e6) - fest eingetragen, damit Browser und Server exakt
+## gleich rechnen.
+const AIM_X: Array[int] = [
+	1000000, 995185, 980785, 956940, 923880, 881921, 831470, 773010,
+	707107, 634393, 555570, 471397, 382683, 290285, 195090, 98017,
+	0, -98017, -195090, -290285, -382683, -471397, -555570, -634393,
+	-707107, -773010, -831470, -881921, -923880, -956940, -980785, -995185,
+	-1000000, -995185, -980785, -956940, -923880, -881921, -831470, -773010,
+	-707107, -634393, -555570, -471397, -382683, -290285, -195090, -98017,
+	0, 98017, 195090, 290285, 382683, 471397, 555570, 634393,
+	707107, 773010, 831470, 881921, 923880, 956940, 980785, 995185,
+]
+const AIM_Y: Array[int] = [
+	0, 98017, 195090, 290285, 382683, 471397, 555570, 634393,
+	707107, 773010, 831470, 881921, 923880, 956940, 980785, 995185,
+	1000000, 995185, 980785, 956940, 923880, 881921, 831470, 773010,
+	707107, 634393, 555570, 471397, 382683, 290285, 195090, 98017,
+	0, -98017, -195090, -290285, -382683, -471397, -555570, -634393,
+	-707107, -773010, -831470, -881921, -923880, -956940, -980785, -995185,
+	-1000000, -995185, -980785, -956940, -923880, -881921, -831470, -773010,
+	-707107, -634393, -555570, -471397, -382683, -290285, -195090, -98017,
+]
 
 ## 8 Richtungen wie WASD (Index 0 = keine Bewegung).
 const DIRS: Array = [
@@ -376,17 +412,67 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		if (inp & IN_DASH) != 0:
 			_try_dash(b, dx, dy)
 
-	# Langsamer beim Dribbeln (wie player.gd).
-	var mult: int = DRIBBLE_MULT if (human and state[b + U_TOUCHING] != 0) else N
+	var holding: bool = human and (inp & IN_HOLD) != 0 and not ball_frozen and _ball_gap(b) <= HOLD_RANGE
+	# Langsamer beim Dribbeln (wie player.gd) und beim Halten.
+	var mult: int = N
+	if holding:
+		mult = HOLD_MULT
+	elif human and state[b + U_TOUCHING] != 0:
+		mult = DRIBBLE_MULT
 	_move(i, b, dx, dy, mult)
 	if human:
 		_process_dash(b)
 		_ball_contact(i, b, ball_frozen)
+		if holding:
+			_hold_ball(b, (inp >> IN_AIM_SHIFT) % AIM_STEPS)
 		_process_shoot(i, b, ball_frozen)
 	else:
 		var power: int = (inp >> IN_POWER_SHIFT) & 1023
 		if power > 0 and not ball_frozen:
 			_kick(i, b, power * 1000)
+
+## Abstand zwischen Figur- und Ballrand.
+func _ball_gap(b: int) -> int:
+	var dx: int = state[B_X] - state[b + U_X]
+	var dy: int = state[B_Y] - state[b + U_Y]
+	return isqrt(dx * dx + dy * dy) - UNIT_RADIUS - BALL_RADIUS
+
+## Ball halten: Wunsch-Geschwindigkeit = Geschwindigkeit der Figur + Zug zum Haltepunkt (Richtung
+## Maus). Die Ball-Geschwindigkeit naehert sich dem nur mit begrenzter Beschleunigung - je weiter
+## weg der Ball, desto schwaecher. Liegt der Haltepunkt hinter einem, rollt der Ball an der Figur
+## entlang herum (die normale Kollision schiebt ihn aussen vorbei).
+func _hold_ball(b: int, aim: int) -> void:
+	var gap: int = _ball_gap(b)
+	var strength: int = N
+	if gap > HOLD_FULL:
+		strength = N * (HOLD_RANGE - gap) / (HOLD_RANGE - HOLD_FULL)
+	if strength <= 0:
+		return
+	var hold_dist: int = UNIT_RADIUS + BALL_RADIUS + HOLD_GAP
+	var ax: int = AIM_X[aim]
+	var ay: int = AIM_Y[aim]
+	# Liegt der Haltepunkt mehr als 60 Grad neben dem Ball: Ziel ist erst ein Punkt 60 Grad
+	# weiter auf dem Kreis um die Figur - der Ball wandert so aussen herum statt in die Figur.
+	var bdx: int = state[B_X] - state[b + U_X]
+	var bdy: int = state[B_Y] - state[b + U_Y]
+	var bl: int = isqrt(bdx * bdx + bdy * bdy)
+	if bl > 0:
+		var ux: int = bdx * N / bl
+		var uy: int = bdy * N / bl
+		if (ux * ax + uy * ay) / N < 500000:
+			var side: int = 1 if (ux * ay - uy * ax) >= 0 else -1
+			# um 60 Grad Richtung Haltepunkt drehen (cos 60 = 0.5, sin 60 = 0.866)
+			ax = (ux * 500000 - side * uy * 866025) / N
+			ay = (uy * 500000 + side * ux * 866025) / N
+	var tx: int = state[b + U_X] + ax * hold_dist / N
+	var ty: int = state[b + U_Y] + ay * hold_dist / N
+	var sx: int = (tx - state[B_X]) * HOLD_SPRING
+	var sy: int = (ty - state[B_Y]) * HOLD_SPRING
+	var sl: int = isqrt(sx * sx + sy * sy)
+	if sl > HOLD_MAX_REL:
+		sx = sx * HOLD_MAX_REL / sl
+		sy = sy * HOLD_MAX_REL / sl
+	_vel_toward(B_VX, state[b + U_VX] + sx, state[b + U_VY] + sy, HOLD_ACCEL_PER_TICK * strength / N)
 
 func _move(i: int, b: int, d0: int, d1: int, mult: int) -> void:
 	var vx: int = state[b + U_VX]

@@ -36,6 +36,7 @@ const FILL := Color(0.04, 0.05, 0.08, 0.5)
 const RING := Color(1, 1, 1, 0.85)
 
 var axis: Vector2i = Vector2i.ZERO      ## aktuelle Richtung (-1/0/1 je Achse)
+var _last_axis: Vector2 = Vector2.RIGHT  ## letzte Richtung (zum Ball-Halten, wenn man steht)
 
 var _u: float = 1.0                     ## Spiel-Einheiten pro Bildschirm-Pixel
 var _joy_index: int = -1
@@ -183,6 +184,16 @@ func _press_button(name: String) -> void:
 				_vibrate()
 			p.add_touch_action(Sim.IN_DASH)
 
+## TRAP-Button gerade gedrueckt gehalten? (= Ball halten)
+func trap_held() -> bool:
+	return "trap" in _pressed.values()
+
+## Halte-Richtung am Handy: wohin der Joystick zeigt (bzw. zuletzt gezeigt hat).
+func hold_dir() -> Vector2:
+	if _joy_index != -1 and (_joy_pos - _joy_origin).length() > px(DEADZONE_PX):
+		return (_joy_pos - _joy_origin).normalized()
+	return _last_axis
+
 func _vibrate() -> void:
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("navigator.vibrate && navigator.vibrate(%d)" % VIBRATE_MS, true)
@@ -207,6 +218,7 @@ func _update_axis() -> void:
 		return
 	_dir_angle = snappedf(a, PI / 4.0)
 	axis = Vector2i(roundi(cos(_dir_angle)), roundi(sin(_dir_angle)))
+	_last_axis = Vector2(axis)
 
 ## 0 = Dash bereit, sonst Anteil der restlichen Abklingzeit.
 func _dash_ratio(p: Node) -> float:
