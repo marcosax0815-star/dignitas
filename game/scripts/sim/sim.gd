@@ -49,6 +49,12 @@ const HOLD_SPRING: int = 10              ## wie stark zum Zielpunkt gezogen wird
 const HOLD_MAX_REL: int = 420 * P        ## so schnell darf der Ball hoechstens um einen herumwandern
 const HOLD_ACCEL_PER_TICK: int = (2100 * P) / TICK_RATE
 const HOLD_MULT: int = 880000            ## Figur ist beim Halten etwas langsamer (0.88)
+## Halten muss man TIMEN: Rechtsklick (Annahme-Fenster 0.15 s) genau dann, wenn der Ball ankommt -
+## nur wenn er in dem Moment hoechstens GRAB_GAP entfernt ist, hat man ihn. Dann nur kurz
+## (HOLD_TICKS), danach laesst man ihn automatisch los und muss etwas warten (HOLD_COOLDOWN_TICKS).
+const GRAB_GAP: int = 14 * P
+const HOLD_TICKS: int = 72               ## 0.6 s
+const HOLD_COOLDOWN_TICKS: int = 72      ## 0.6 s
 ## cos/sin der 64 Halte-Richtungen (x 1e6) - fest eingetragen, damit Browser und Server exakt
 ## gleich rechnen.
 const AIM_X: Array[int] = [
@@ -143,7 +149,7 @@ const B_VY: int = 11
 const B_PX: int = 12
 const B_PY: int = 13
 const UNITS_START: int = 14
-const U_STRIDE: int = 15
+const U_STRIDE: int = 16
 const U_X: int = 0
 const U_Y: int = 1
 const U_VX: int = 2
@@ -160,6 +166,8 @@ const U_SHOOT_T: int = 12
 const U_TOUCHING: int = 13
 ## 1 = Spieler hat das Match verlassen: Einheit ist aus dem Spiel (kein Bewegen, keine Kollision).
 const U_GONE: int = 14
+## Ball halten (getimt): >0 = laeuft noch so viele Ticks, <0 = Abklingzeit, 0 = bereit.
+const U_HOLD_T: int = 15
 ## Wohin eine entfernte Einheit geschoben wird (weit ausserhalb des Feldes).
 const GONE_POS: int = -1000000 * P
 
@@ -320,6 +328,7 @@ func reset_positions() -> void:
 		state[b + U_TRAP_T] = 0
 		state[b + U_SHOOT_T] = 0
 		state[b + U_TOUCHING] = 0
+		state[b + U_HOLD_T] = 0
 	state[B_X] = _ball_start_x
 	state[B_Y] = _ball_start_y
 	state[B_VX] = 0
@@ -412,7 +421,7 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		if (inp & IN_DASH) != 0:
 			_try_dash(b, dx, dy)
 
-	var holding: bool = human and (inp & IN_HOLD) != 0 and not ball_frozen and _ball_gap(b) <= HOLD_RANGE
+	var holding: bool = human and _update_hold(b, inp, ball_frozen)
 	# Langsamer beim Dribbeln (wie player.gd) und beim Halten.
 	var mult: int = N
 	if holding:
@@ -430,6 +439,31 @@ func _update_unit(i: int, inp: int, ball_frozen: bool) -> void:
 		var power: int = (inp >> IN_POWER_SHIFT) & 1023
 		if power > 0 and not ball_frozen:
 			_kick(i, b, power * 1000)
+
+## Getimtes Halten: startet nur, wenn im Annahme-Fenster (Rechtsklick gerade gedrueckt) der Ball
+## nah genug ist; laeuft hoechstens HOLD_TICKS und endet frueher, wenn man loslaesst oder den Ball
+## verliert. Danach Abklingzeit. Gibt zurueck, ob in diesem Tick gehalten wird.
+func _update_hold(b: int, inp: int, ball_frozen: bool) -> bool:
+	var ht: int = state[b + U_HOLD_T]
+	if ht < 0:
+		state[b + U_HOLD_T] = ht + 1
+		return false
+	if ball_frozen:
+		state[b + U_HOLD_T] = 0
+		return false
+	var gap: int = _ball_gap(b)
+	if ht == 0:
+		if state[b + U_TRAP_T] > 0 and gap <= GRAB_GAP and (inp & IN_HOLD) != 0:
+			state[b + U_HOLD_T] = HOLD_TICKS
+			ht = HOLD_TICKS
+		else:
+			return false
+	if (inp & IN_HOLD) == 0 or gap > HOLD_RANGE:
+		state[b + U_HOLD_T] = -HOLD_COOLDOWN_TICKS
+		return false
+	ht -= 1
+	state[b + U_HOLD_T] = ht if ht > 0 else -HOLD_COOLDOWN_TICKS
+	return true
 
 ## Abstand zwischen Figur- und Ballrand.
 func _ball_gap(b: int) -> int:
