@@ -47,6 +47,14 @@ var _room_ping_timer: float = 0.0
 
 ## Live-Zahlen fuer https://.../live (wird alle 2 s als JSON geschrieben, leer = aus).
 var stats_file: String = ""
+## Rangliste (Siegesserien): Daten-Ordner (bleibt bei Updates erhalten, wenn ein Volume
+## gemountet ist) und oeffentliche Datei fuers Hauptmenue.
+var data_dir: String = ""
+var board_file: String = ""
+var leaderboard := Leaderboard.new()
+## Forfeit-Siege zaehlen nur, wenn das Match mindestens so lange lief (sonst: Freund joint und
+## geht sofort wieder = geschenkter Sieg).
+const MIN_SECONDS_FOR_FORFEIT_WIN: float = 60.0
 var _stats_timer: float = 0.0
 var _stats_day: String = ""
 var _today_matches: int = 0
@@ -60,6 +68,7 @@ func _ready() -> void:
 	# Nur Vermittlung - 30 Durchlaeufe/s reichen, spart Server-CPU.
 	Engine.max_fps = 30
 	_apply_cli_overrides()
+	leaderboard.setup(data_dir, board_file)
 	var err_internal: Error = _internal_server.listen(listen_port)
 	var err_ws: Error = _ws_server.listen(ws_listen_port)
 	print("matchmaking_server: internal(match_alive) auf Port ", listen_port, " err=", err_internal,
@@ -81,6 +90,10 @@ func _apply_cli_overrides() -> void:
 			public_host = arg.substr(14)
 		elif arg.begins_with("--stats-file="):
 			stats_file = arg.substr(13)
+		elif arg.begins_with("--data-dir="):
+			data_dir = arg.substr(11)
+		elif arg.begins_with("--board-file="):
+			board_file = arg.substr(13)
 
 func _poll() -> void:
 	_poll_internal_server()
@@ -156,12 +169,14 @@ func _check_wait_timeouts() -> void:
 			print("matchmaking_server: 2v2 mit ", humans.size(), " Spielern + KI")
 			_spawn_match("2v2", humans)
 		else:
+			# Allein: Match gegen die KI auf dem Server (zaehlt dann auch fuer die Rangliste).
+			var mode: String = "2v2" if queue == queue_2v2 else "1v1"
 			for i in range(queue.size() - 1, -1, -1):
 				var c: Dictionary = queue[i]
 				if now - float(c.get("queued_at", now)) >= AI_FILL_SECONDS:
 					queue.remove_at(i)
-					_send(c.ws, {"type": "no_match"})
-					c["done"] = true
+					print("matchmaking_server: ", mode, " allein gegen KI")
+					_spawn_match(mode, [c], true, true)
 
 ## match_alive-Rueckkanal: unveraendertes rohes TCP/NetMessage-Framing.
 func _poll_internal_server() -> void:
@@ -184,6 +199,10 @@ func _poll_internal_server() -> void:
 				_handle_internal_message(client, msg)
 
 func _handle_internal_message(client: Dictionary, msg: Dictionary) -> void:
+	if msg.get("type", "") == "match_result":
+		_apply_match_result(msg)
+		client.peer.disconnect_from_host()
+		return
 	if msg.get("type", "") == "match_alive":
 		var match_id: String = msg.get("match_id", "")
 		for m in _spawned_matches:
@@ -193,6 +212,30 @@ func _handle_internal_message(client: Dictionary, msg: Dictionary) -> void:
 					print("matchmaking_server: match ", match_id, " bestaetigt lebendig")
 					_send_match_found(m)
 		client.peer.disconnect_from_host()
+
+## Match-Server meldet das Ende: Gewinner-Team bekommt +1 Serie, Verlierer faellt auf 0.
+## Hat jemand verlassen, verliert er; seine Gegner bekommen den Sieg nur, wenn lange genug
+## gespielt wurde. Nur gewertete Matches (Schnellsuche, auch gegen die KI).
+func _apply_match_result(msg: Dictionary) -> void:
+	var match_id: String = str(msg.get("match_id", ""))
+	for m in _spawned_matches:
+		if m.match_id != match_id or m.get("result_applied", false):
+			continue
+		m["result_applied"] = true
+		if not m.get("ranked", false):
+			print("matchmaking_server: Match ", match_id, " ungewertet (privater Raum)")
+			return
+		var winner_team: String = "left" if bool(msg.get("left_won", true)) else "right"
+		var leaver: int = int(msg.get("leaver_slot", -1))
+		var elapsed: float = float(msg.get("elapsed", 0.0))
+		for i in range(m.clients.size()):
+			var c: Dictionary = m.clients[i]
+			var won: bool = m.teams[i] == winner_team
+			var counts: bool = leaver < 0 or elapsed >= MIN_SECONDS_FOR_FORFEIT_WIN
+			leaderboard.record(str(c.get("uid", "")), str(c.get("name", "")), won, counts)
+		leaderboard.save()
+		print("matchmaking_server: Ergebnis ", match_id, " -> ", winner_team, " gewinnt (Rangliste aktualisiert)")
+		return
 
 ## Spieler-Clients: WebSocket-Handshake ueber die rohe TCP-Verbindung, danach Text-Frames
 ## mit demselben JSON-Vokabular wie zuvor (find_match/searching/match_found/...).
@@ -230,7 +273,7 @@ func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 	if type == "find_match":
 		_leave_room(client)
 		var mode: String = msg.get("mode", "1v1")
-		client["uid"] = msg.get("player_uid", "anon")
+		client["uid"] = Leaderboard.clean_uid(str(msg.get("player_uid", "")))
 		var queue: Array = queue_2v2 if mode == "2v2" else queue_1v1
 		if not queue.has(client):
 			client["queued_at"] = Time.get_ticks_msec() / 1000.0
@@ -374,7 +417,7 @@ func _start_room(code: String) -> void:
 	print("matchmaking_server: Raum ", code, " startet mit ", room.clients.size(), " Spielern")
 	for c in room.clients:
 		_send(c.ws, {"type": "room_starting", "mode": room.mode})
-	_spawn_match(room.mode, room.clients)
+	_spawn_match(room.mode, room.clients, false)
 
 func _players_in_rooms() -> int:
 	var n: int = 0
@@ -413,11 +456,13 @@ func _try_pair(mode: String, queue: Array, needed: int) -> void:
 ## Reserviert einen Port, generiert pro Spieler ein Einmal-Token, startet den dedizierten
 ## Server per OS.create_process() mit allen Slot/Token/Team-Daten als CLI-Argumente und
 ## schickt jedem Client seine match_found-Antwort.
-func _spawn_match(mode: String, clients: Array) -> void:
+## ranked: zaehlt fuer die Rangliste (Schnellsuche ja, private Raeume nein).
+## fallback: KI-Ersatz nach der Wartezeit - ist kein Port frei, spielt der Client offline.
+func _spawn_match(mode: String, clients: Array, ranked: bool = true, fallback: bool = false) -> void:
 	var port: int = _port_pool.allocate()
 	if port == -1:
 		for c in clients:
-			_send(c.ws, {"type": "error", "reason": "server_full"})
+			_send(c.ws, {"type": "no_match"} if fallback else {"type": "error", "reason": "server_full"})
 			# Nicht sofort erase()/close(): send_text() puffert nur, das eigentliche
 			# Rausschreiben passiert erst beim naechsten poll() in _poll_ws_clients() - der
 			# Client bleibt bewusst noch in _clients, bis er sich selbst trennt (STATE_CLOSED-
@@ -472,7 +517,7 @@ func _spawn_match(mode: String, clients: Array) -> void:
 	if not ai_slots.is_empty():
 		_today_ai_matches += 1
 	_spawned_matches.append({
-		"ai_count": ai_slots.size(),
+		"ai_count": ai_slots.size(), "ranked": ranked, "teams": teams,
 		"match_id": match_id, "pid": pid, "port": port, "mode": mode,
 		"spawn_time": Time.get_ticks_msec() / 1000.0, "confirmed": false,
 		"clients": clients,

@@ -75,10 +75,15 @@ func authenticate(token: String) -> void:
 func _report_alive() -> void:
 	if MatchConfig.dedicated_match_id.is_empty():
 		return
+	send_to_matchmaking({"type": "match_alive", "match_id": MatchConfig.dedicated_match_id})
+
+## Eine Nachricht ueber den internen TCP-Kanal an den Matchmaking-Server schicken
+## (match_alive beim Start, match_result am Ende fuer die Rangliste).
+func send_to_matchmaking(msg: Dictionary) -> void:
 	var tcp := StreamPeerTCP.new()
 	var err: Error = tcp.connect_to_host(MatchConfig.matchmaking_host, MatchConfig.matchmaking_port)
 	if err != OK:
-		print("net_auth: konnte matchmaking_server nicht erreichen (match_alive), err=", err)
+		print("net_auth: konnte matchmaking_server nicht erreichen (", msg.get("type", ""), "), err=", err)
 		return
 	var waited: int = 0
 	while tcp.get_status() == StreamPeerTCP.STATUS_CONNECTING and waited < 100:
@@ -86,8 +91,12 @@ func _report_alive() -> void:
 		await get_tree().create_timer(0.02).timeout
 		waited += 1
 	if tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED:
-		tcp.put_data(NetMessage.encode({"type": "match_alive", "match_id": MatchConfig.dedicated_match_id}))
+		tcp.put_data(NetMessage.encode(msg))
 		tcp.poll()
-		print("net_auth: match_alive gemeldet fuer ", MatchConfig.dedicated_match_id)
+		print("net_auth: ", msg.get("type", ""), " gemeldet fuer ", MatchConfig.dedicated_match_id)
+		# Kurz offen lassen, damit die Daten sicher rausgehen.
+		await get_tree().create_timer(0.5).timeout
+		tcp.poll()
+		tcp.disconnect_from_host()
 	else:
-		print("net_auth: match_alive Verbindung fehlgeschlagen, status=", tcp.get_status())
+		print("net_auth: ", msg.get("type", ""), " Verbindung fehlgeschlagen, status=", tcp.get_status())

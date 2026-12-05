@@ -46,7 +46,7 @@ func _process(_delta: float) -> void:
 			search_failed.emit("connection_lost")
 
 func start_search(mode: String) -> void:
-	_connect_with({"type": "find_match", "mode": mode, "player_uid": str(Time.get_ticks_usec()), "version": NetVersion.VALUE, "name": MatchConfig.player_name})
+	_connect_with({"type": "find_match", "mode": mode, "player_uid": MatchConfig.player_uid, "version": NetVersion.VALUE, "name": MatchConfig.player_name})
 
 ## Privaten Raum erstellen - der Server schickt den Code zurueck (room_update).
 func create_room(mode: String) -> void:

@@ -141,9 +141,14 @@ func _on_play_again_requested() -> void:
 			get_tree().change_scene_to_file("res://scenes/Main.tscn")
 
 ## Nur Server: ein Spieler hat das Match verlassen -> sein Team verliert sofort.
+## Rangliste: wer verlassen hat (-1 = niemand) und seit wann das Match laeuft.
+var _leaver_slot: int = -1
+var _match_start_msec: int = Time.get_ticks_msec()
+
 func forfeit(leaver_slot: int, leaver_team_is_left: bool) -> void:
 	if match_phase == "finished":
 		return
+	_leaver_slot = leaver_slot
 	round_transitioning = true
 	freeze_all(true)
 	if hud and hud.has_method("hide_countdown"):
@@ -205,6 +210,13 @@ func _finish_match(player_won: bool) -> void:
 	if hud and hud.has_method("show_match_result"):
 		hud.show_match_result(player_won)
 	_net_event("result", [player_won])
+	# Match-Server: Ergebnis an den Matchmaking-Server (Rangliste). player_won = linkes Team.
+	if MatchConfig.session_kind == MatchConfig.SessionKind.DEDICATED_SERVER:
+		var auth: Node = get_tree().get_first_node_in_group("net_auth")
+		if auth and auth.has_method("send_to_matchmaking"):
+			auth.send_to_matchmaking({"type": "match_result", "match_id": MatchConfig.dedicated_match_id,
+				"left_won": player_won, "leaver_slot": _leaver_slot,
+				"elapsed": (Time.get_ticks_msec() - _match_start_msec) / 1000.0})
 
 ## Spielt den beim Tor geschnappten Ausschnitt ab (Ball + Einheiten sind ueber
 ## freeze_all(true) bereits eingefroren, die Wiedergabe setzt nur ihre Positionen direkt).

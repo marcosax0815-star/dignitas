@@ -55,10 +55,23 @@ var online_names: Array = []
 const NAME_MAX_LENGTH: int = 14
 const PROFILE_PATH: String = "user://profile.cfg"
 
+## Geheime Geraete-ID fuer die Rangliste (wird beim ersten Start erzeugt und im Browser
+## gespeichert; oeffentlich steht nur ein Hash davon).
+var player_uid: String = ""
+
 func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PROFILE_PATH) == OK:
 		player_name = clean_name(str(cfg.get_value("player", "name", "")))
+		player_uid = str(cfg.get_value("player", "uid", ""))
+	if player_uid.length() < 16 and OS.get_cmdline_user_args().is_empty():
+		player_uid = Crypto.new().generate_random_bytes(16).hex_encode()
+		cfg.set_value("player", "uid", player_uid)
+		cfg.save(PROFILE_PATH)
+
+## Eigene oeffentliche Kennung in der Rangliste (gleicher Hash wie auf dem Server).
+func public_id() -> String:
+	return player_uid.sha256_text().left(12)
 
 func set_player_name(n: String) -> void:
 	player_name = clean_name(n)

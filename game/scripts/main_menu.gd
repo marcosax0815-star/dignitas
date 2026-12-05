@@ -69,6 +69,7 @@ var _connect_resolved: bool = false
 func _ready() -> void:
 	_create_discord_button()
 	_create_name_bar()
+	_create_leaderboard()
 	mode_panel.visible = false
 	options_panel.visible = false
 	controls_panel.visible = false
@@ -143,7 +144,7 @@ var _scaled_controls: Array = []
 func _set_scale_pivots() -> void:
 	var center: Vector2 = DESIGN_SIZE / 2.0
 	for child in get_children():
-		if child == background or child == _discord_button or child == _name_bar or not (child is Control):
+		if child == background or child == _discord_button or child == _name_bar or child == _board or not (child is Control):
 			continue
 		if child is Panel:
 			for inner in child.get_children():
@@ -167,7 +168,7 @@ func _relayout() -> void:
 			for inner in child.get_children():
 				if inner is Control:
 					inner.position += delta
-		elif child is Control and child != background and child != _discord_button and child != _name_bar:
+		elif child is Control and child != background and child != _discord_button and child != _name_bar and child != _board:
 			child.position += delta
 	_layout_offset = new_offset
 	# Handy: Menue etwas groesser (um die Bildschirmmitte, damit es nicht ueber den Rand waechst).
@@ -180,6 +181,10 @@ func _relayout() -> void:
 		# Sichtbare Groesse waechst um die Mitte (pivot) - rechte untere Ecke bleibt am Rand.
 		var grow: Vector2 = _discord_button.size * (_menu_scale - 1.0) / 2.0
 		_discord_button.position = visible_size - _discord_button.size - Vector2(36, 32) * _menu_scale - grow
+	if _board:
+		# Links, senkrecht mittig; waechst auf dem Handy von der linken oberen Ecke aus.
+		_board.scale = Vector2(_menu_scale, _menu_scale)
+		_board.position = Vector2(32.0 * _menu_scale, round((visible_size.y - _board.size.y * _menu_scale) / 2.0))
 	if _name_bar:
 		# Oben rechts in der Ecke; waechst auf dem Handy von dieser Ecke aus nach links/unten.
 		_name_bar.scale = Vector2(_menu_scale, _menu_scale)
@@ -214,6 +219,8 @@ func _create_discord_button() -> void:
 func _hide_front_buttons() -> void:
 	if _name_bar:
 		_name_bar.visible = false
+	if _board:
+		_board.visible = false
 	title_label.visible = false
 	play_offline_button.visible = false
 	multiplayer_button.visible = false
@@ -223,6 +230,8 @@ func _hide_front_buttons() -> void:
 func _show_front_buttons() -> void:
 	if _name_bar:
 		_name_bar.visible = true
+	if _board:
+		_board.visible = true
 	title_label.visible = true
 	play_offline_button.visible = true
 	multiplayer_button.visible = true
@@ -286,6 +295,7 @@ func _on_mp_mode_selected(mode: String) -> void:
 	matchmaking_client.start_search(mode)
 
 func _process(delta: float) -> void:
+	_poll_board(delta)
 	if not _search_active or not searching_panel.visible:
 		return
 	_ai_fallback_left -= delta
@@ -497,6 +507,51 @@ func _show_copied() -> void:
 		copy_link_button.text = "Copy Link"
 
 # --- Spielername ----------------------------------------------------------------------------
+
+# --- Rangliste (Siegesserien) -----------------------------------------------------------------
+
+var _board: Control = null
+var _board_wait: bool = false
+var _board_timer: float = 0.0
+const BOARD_REFRESH_SECONDS: float = 30.0
+
+func _create_leaderboard() -> void:
+	_board = Control.new()
+	_board.name = "Leaderboard"
+	_board.set_script(preload("res://scripts/leaderboard_panel.gd"))
+	add_child(_board)
+	_fetch_board()
+
+## leaderboard.json liegt neben dem Spiel auf dem Server (schreibt der Matchmaking-Server).
+func _fetch_board() -> void:
+	if not OS.has_feature("web"):
+		_board.set_failed()
+		return
+	_board_wait = true
+	JavaScriptBridge.eval("""
+		window.dgBoard = undefined;
+		fetch('leaderboard.json?t=' + Date.now(), {cache: 'no-store'})
+			.then(function(r) { return r.ok ? r.text() : 'ERR'; })
+			.then(function(t) { window.dgBoard = t; })
+			.catch(function() { window.dgBoard = 'ERR'; });
+	""", true)
+
+func _poll_board(delta: float) -> void:
+	if _board == null:
+		return
+	_board_timer += delta
+	if _board_wait:
+		var r: Variant = JavaScriptBridge.eval("window.dgBoard === undefined ? null : window.dgBoard", true)
+		if r is String:
+			_board_wait = false
+			var parsed: Variant = JSON.parse_string(r)
+			if parsed is Dictionary:
+				_board.set_data(parsed)
+			else:
+				_board.set_failed()
+	elif _board_timer >= BOARD_REFRESH_SECONDS and _board.visible:
+		_board_timer = 0.0
+		_fetch_board()
 
 ## Leiste oben rechts: "NAME" + Eingabefeld. Am PC direkt reinklicken und tippen (Enter oder
 ## wegklicken speichert), am Handy oeffnet Antippen ein Eingabefenster des Browsers.
