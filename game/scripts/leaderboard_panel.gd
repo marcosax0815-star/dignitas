@@ -52,7 +52,7 @@ func _draw() -> void:
 	var x0: float = 26.0
 	var x1: float = w - 28.0
 	# Kopf: was gezaehlt wird + Spaltenueberschriften
-	_text("Most online wins in a row", Vector2(x0, 40), 16, Color(1, 1, 1, 0.75))
+	_text("Most wins in a row", Vector2(x0, 40), 16, Color(1, 1, 1, 0.75))
 	_text("#", Vector2(x0, 76), 14, Color(1, 1, 1, 0.5))
 	_text("PLAYER", Vector2(x0 + 46, 76), 14, Color(1, 1, 1, 0.5))
 	_text_right("WINS", Vector2(x1, 76), 14, Color(1, 1, 1, 0.5))
@@ -87,7 +87,7 @@ func _draw() -> void:
 		_text_right("%d" % int(_mine[0]), Vector2(x1, h - 46), 24, Color(1, 1, 1, 1.0))
 		_text("BEST  %d" % int(_mine[1]), Vector2(x0, h - 22), 14, Color(1, 1, 1, 0.55))
 	else:
-		_text("Win online matches", Vector2(x0, h - 50), 16, Color(1, 1, 1, 0.7))
+		_text("Win matches in a row", Vector2(x0, h - 50), 16, Color(1, 1, 1, 0.7))
 		_text("to get on the list", Vector2(x0, h - 26), 16, Color(1, 1, 1, 0.7))
 
 func _text(t: String, pos: Vector2, fs: int, col: Color) -> void:

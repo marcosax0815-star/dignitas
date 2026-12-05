@@ -55,6 +55,13 @@ var leaderboard := Leaderboard.new()
 ## Forfeit-Siege zaehlen nur, wenn das Match mindestens so lange lief (sonst: Freund joint und
 ## geht sofort wieder = geschenkter Sieg).
 const MIN_SECONDS_FOR_FORFEIT_WIN: float = 60.0
+## Offline-Spiele gegen die KI: der Browser meldet Start und Ergebnis. Ein Sieg zaehlt nur, wenn
+## seit dem Start mindestens so viel Zeit vergangen ist (ein Match dauert 4 Minuten).
+const OFFLINE_MIN_SECONDS: float = 200.0
+## Wer so kurz nach dem Start wieder geht (z.B. falscher Modus angeklickt), verliert nichts.
+const OFFLINE_GRACE_SECONDS: float = 20.0
+## uid -> {"ticket", "started", "name"} - laufendes Offline-Spiel je Spieler.
+var _offline: Dictionary = {}
 var _stats_timer: float = 0.0
 var _stats_day: String = ""
 var _today_matches: int = 0
@@ -213,6 +220,38 @@ func _handle_internal_message(client: Dictionary, msg: Dictionary) -> void:
 					_send_match_found(m)
 		client.peer.disconnect_from_host()
 
+## Offline-Spiel gegen die KI (Rangliste). Start: Ticket merken - lief noch ein altes Spiel,
+## das nie beendet wurde (Tab zu), zaehlt das als Niederlage. Ergebnis: nur mit passendem Ticket,
+## Sieg nur nach mindestens OFFLINE_MIN_SECONDS.
+func _handle_offline(msg: Dictionary) -> void:
+	var uid: String = Leaderboard.clean_uid(str(msg.get("player_uid", "")))
+	var ticket: String = str(msg.get("ticket", "")).left(64)
+	if uid.is_empty() or ticket.is_empty():
+		return
+	var name: String = MatchConfig.clean_name(str(msg.get("name", "")))
+	var now: float = Time.get_ticks_msec() / 1000.0
+	var open: Dictionary = _offline.get(uid, {})
+	if str(msg.get("type", "")) == "offline_start":
+		if not open.is_empty() and now - float(open.started) >= OFFLINE_GRACE_SECONDS:
+			print("matchmaking_server: Offline-Spiel abgebrochen -> Niederlage")
+			leaderboard.record(uid, name, false)
+			leaderboard.save()
+		_offline[uid] = {"ticket": ticket, "started": now}
+		return
+	if open.is_empty() or str(open.ticket) != ticket:
+		return
+	_offline.erase(uid)
+	var elapsed: float = now - float(open.started)
+	var won: bool = bool(msg.get("won", false))
+	if won and elapsed < OFFLINE_MIN_SECONDS:
+		print("matchmaking_server: Offline-Sieg nach nur ", int(elapsed), " s - nicht gewertet")
+		return
+	if not won and elapsed < OFFLINE_GRACE_SECONDS:
+		return
+	leaderboard.record(uid, name, won)
+	leaderboard.save()
+	print("matchmaking_server: Offline-Spiel gewertet (", "Sieg" if won else "Niederlage", ")")
+
 ## Match-Server meldet das Ende: Gewinner-Team bekommt +1 Serie, Verlierer faellt auf 0.
 ## Hat jemand verlassen, verliert er; seine Gegner bekommen den Sieg nur, wenn lange genug
 ## gespielt wurde. Nur gewertete Matches (Schnellsuche, auch gegen die KI).
@@ -266,6 +305,9 @@ func _poll_ws_clients() -> void:
 
 func _handle_message(client: Dictionary, msg: Dictionary) -> void:
 	var type: String = msg.get("type", "")
+	if type == "offline_start" or type == "offline_result":
+		_handle_offline(msg)
+		return
 	if type in ["find_match", "create_room", "join_room", "rematch_room"] and not _version_ok(client, msg):
 		return
 	if msg.has("name"):

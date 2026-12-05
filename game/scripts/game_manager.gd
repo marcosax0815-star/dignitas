@@ -42,6 +42,7 @@ var _replay_skip_requested: bool = false
 func _ready() -> void:
 	add_to_group("game_manager")
 	match_time_remaining = match_duration
+	_report_offline_start()
 	call_deferred("update_hud")
 	call_deferred("_refresh_match_time_display")
 	if hud:
@@ -114,7 +115,33 @@ func _net_event(event_name: String, args: Array = []) -> void:
 	if broadcast:
 		broadcast.rpc("net_event", event_name, args)
 
+# --- Rangliste fuer Offline-Spiele gegen die KI ---------------------------------------------
+# Start und Ergebnis gehen an den Server; der zaehlt einen Sieg nur, wenn seit dem Start
+# mindestens eine echte Spiellaenge vergangen ist. Verlassen = Niederlage.
+
+var _offline_ticket: String = ""
+
+func _is_ranked_offline() -> bool:
+	return MatchConfig.session_kind == MatchConfig.SessionKind.OFFLINE and not MatchConfig.showcase
+
+func _report_offline_start() -> void:
+	if not _is_ranked_offline():
+		return
+	_offline_ticket = Crypto.new().generate_random_bytes(12).hex_encode()
+	ResultReporter.send({"type": "offline_start", "player_uid": MatchConfig.player_uid,
+		"name": MatchConfig.player_name, "mode": MatchConfig.mode, "ticket": _offline_ticket})
+
+func _report_offline_result(won: bool) -> void:
+	if not _is_ranked_offline() or _offline_ticket.is_empty():
+		return
+	ResultReporter.send({"type": "offline_result", "player_uid": MatchConfig.player_uid,
+		"name": MatchConfig.player_name, "ticket": _offline_ticket, "won": won})
+	_offline_ticket = ""
+
 func _on_leave_game_requested() -> void:
+	# Offline vor dem Ende verlassen = Niederlage (sonst koennte man vor jeder Niederlage aussteigen).
+	if match_phase != "finished":
+		_report_offline_result(false)
 	# Online: Verbindung sauber trennen, damit der Server es sofort merkt (Gegner gewinnt).
 	if MatchConfig.session_kind == MatchConfig.SessionKind.ONLINE_CLIENT and multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
@@ -210,6 +237,8 @@ func _finish_match(player_won: bool) -> void:
 	if hud and hud.has_method("show_match_result"):
 		hud.show_match_result(player_won)
 	_net_event("result", [player_won])
+	# Offline: man selbst spielt immer links.
+	_report_offline_result(player_won)
 	# Match-Server: Ergebnis an den Matchmaking-Server (Rangliste). player_won = linkes Team.
 	if MatchConfig.session_kind == MatchConfig.SessionKind.DEDICATED_SERVER:
 		var auth: Node = get_tree().get_first_node_in_group("net_auth")
