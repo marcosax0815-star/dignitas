@@ -535,7 +535,7 @@ func _create_leaderboard() -> void:
 	_board_button = Button.new()
 	_board_button.name = "LeaderboardButton"
 	_board_button.focus_mode = Control.FOCUS_NONE
-	_board_button.add_theme_font_size_override("font_size", 22)
+	_board_button.add_theme_font_size_override("font_size", 24)
 	_board_button.size = BOARD_BUTTON_SIZE
 	_board_button.rotation = -PI / 2.0
 	_board_button.pressed.connect(_toggle_board)
@@ -556,7 +556,7 @@ func _toggle_board() -> void:
 		_fetch_board()
 
 func _update_board_button() -> void:
-	_board_button.text = "WIN STREAKS   " + ("-" if _board_open else "+")
+	_board_button.text = "LEADERBOARD   " + ("-" if _board_open else "+")
 
 ## leaderboard.json liegt neben dem Spiel auf dem Server (schreibt der Matchmaking-Server).
 func _fetch_board() -> void:

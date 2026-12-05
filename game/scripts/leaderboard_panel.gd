@@ -3,11 +3,15 @@ extends Control
 ## Rangliste links im Hauptmenue: die laengsten Siegesserien (Online-Siege am Stueck) mit den
 ## Namen der Spieler. Unten die eigene aktuelle Serie. Die Daten kommen vom Server
 ## (leaderboard.json, wird alle 30 s neu geladen - siehe main_menu.gd).
+## Gut lesbar: grosse Schrift, fast deckender Hintergrund, abwechselnd hinterlegte Zeilen.
 
 const FONT: FontFile = preload("res://fonts/Orbitron.ttf")
-const PANEL_SIZE := Vector2(400, 500)
-const BG := Color(0.04, 0.05, 0.08, 0.86)
-const LINE := Color(1, 1, 1, 0.55)
+const PANEL_SIZE := Vector2(470, 610)
+const BG := Color(0.035, 0.04, 0.065, 0.96)
+const LINE := Color(1, 1, 1, 0.6)
+const ROW_H: float = 40.0
+const NAME_FS: int = 20
+const NUM_FS: int = 22
 
 var _top: Array = []
 var _mine: Array = []          ## [aktuelle Serie, beste Serie] oder leer
@@ -46,38 +50,45 @@ func _draw() -> void:
 	draw_polyline(outline, LINE, 2.0, true)
 
 	var x0: float = 26.0
-	var x1: float = w - 26.0
-	# Ueberschrift steht auf dem Button darueber - hier nur die Erklaerung.
-	_text("Online wins in a row", Vector2(x0, 36), 14, Color(1, 1, 1, 0.55))
-	draw_line(Vector2(x0, 52), Vector2(x1, 52), Color(1, 1, 1, 0.25), 1.5, true)
+	var x1: float = w - 28.0
+	# Kopf: was gezaehlt wird + Spaltenueberschriften
+	_text("Most online wins in a row", Vector2(x0, 40), 16, Color(1, 1, 1, 0.75))
+	_text("#", Vector2(x0, 76), 14, Color(1, 1, 1, 0.5))
+	_text("PLAYER", Vector2(x0 + 46, 76), 14, Color(1, 1, 1, 0.5))
+	_text_right("WINS", Vector2(x1, 76), 14, Color(1, 1, 1, 0.5))
+	draw_line(Vector2(x0 - 8, 88), Vector2(x1 + 8, 88), Color(1, 1, 1, 0.3), 1.5, true)
 
-	var y: float = 88.0
+	var y0: float = 96.0
 	if not _loaded:
-		_text("Could not load" if _failed else "Loading...", Vector2(x0, y), 16, Color(1, 1, 1, 0.5))
+		_text("Could not load" if _failed else "Loading...", Vector2(x0, y0 + 32), NAME_FS, Color(1, 1, 1, 0.6))
 	elif _top.is_empty():
-		_text("No streaks yet.", Vector2(x0, y), 16, Color(1, 1, 1, 0.75))
-		_text("Be the first!", Vector2(x0, y + 28), 16, Color(1, 1, 1, 0.75))
+		_text("No one on the list yet.", Vector2(x0, y0 + 32), NAME_FS, Color(1, 1, 1, 0.85))
+		_text("Be the first!", Vector2(x0, y0 + 66), NAME_FS, Color(1, 1, 1, 0.85))
 	else:
 		for i in range(mini(_top.size(), 10)):
 			var e: Dictionary = _top[i]
+			var top_y: float = y0 + i * ROW_H
+			var base: float = top_y + ROW_H * 0.5 + NAME_FS * 0.38
 			var me: bool = str(e.get("id", "")) == _my_id
+			# abwechselnd hinterlegt, eigene Zeile heller
 			if me:
-				draw_rect(Rect2(Vector2(x0 - 10, y - 21), Vector2(x1 - x0 + 20, 29)), Color(1, 1, 1, 0.12))
-			var col := Color(1, 1, 1, 0.95 if i < 3 else 0.8)
-			_text("%d" % (i + 1), Vector2(x0, y), 16, Color(1, 1, 1, 0.5))
+				draw_rect(Rect2(Vector2(x0 - 10, top_y + 2), Vector2(x1 - x0 + 20, ROW_H - 4)), Color(1, 1, 1, 0.2))
+			elif i % 2 == 0:
+				draw_rect(Rect2(Vector2(x0 - 10, top_y + 2), Vector2(x1 - x0 + 20, ROW_H - 4)), Color(1, 1, 1, 0.055))
+			_text("%d" % (i + 1), Vector2(x0, base), 18, Color(1, 1, 1, 0.95 if i < 3 else 0.6))
 			var nm: String = str(e.get("name", "Player"))
-			_text(_fit(nm, 16, 230.0), Vector2(x0 + 40, y), 16, col)
-			_text_right(str(int(e.get("best", 0))), Vector2(x1, y), 18, col)
-			y += 33.0
+			_text(_fit(nm, NAME_FS, 300.0), Vector2(x0 + 46, base), NAME_FS, Color(1, 1, 1, 1.0))
+			_text_right(str(int(e.get("best", 0))), Vector2(x1, base + 1), NUM_FS, Color(1, 1, 1, 1.0))
 
 	# Eigene Serie unten
-	draw_line(Vector2(x0, h - 74), Vector2(x1, h - 74), Color(1, 1, 1, 0.25), 1.5, true)
+	draw_line(Vector2(x0 - 8, h - 82), Vector2(x1 + 8, h - 82), Color(1, 1, 1, 0.3), 1.5, true)
 	if _mine.size() >= 2:
-		_text("YOUR STREAK", Vector2(x0, h - 40), 14, Color(1, 1, 1, 0.6))
-		_text_right("%d   (BEST %d)" % [int(_mine[0]), int(_mine[1])], Vector2(x1, h - 40), 16, Color(1, 1, 1, 0.95))
+		_text("YOUR STREAK", Vector2(x0, h - 48), 16, Color(1, 1, 1, 0.75))
+		_text_right("%d" % int(_mine[0]), Vector2(x1, h - 46), 24, Color(1, 1, 1, 1.0))
+		_text("BEST  %d" % int(_mine[1]), Vector2(x0, h - 22), 14, Color(1, 1, 1, 0.55))
 	else:
-		_text("Win online matches", Vector2(x0, h - 46), 13, Color(1, 1, 1, 0.55))
-		_text("to get on the list", Vector2(x0, h - 26), 13, Color(1, 1, 1, 0.55))
+		_text("Win online matches", Vector2(x0, h - 50), 16, Color(1, 1, 1, 0.7))
+		_text("to get on the list", Vector2(x0, h - 26), 16, Color(1, 1, 1, 0.7))
 
 func _text(t: String, pos: Vector2, fs: int, col: Color) -> void:
 	draw_string(FONT, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
