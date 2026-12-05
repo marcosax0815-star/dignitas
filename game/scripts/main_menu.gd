@@ -182,16 +182,13 @@ func _relayout() -> void:
 		var grow: Vector2 = _discord_button.size * (_menu_scale - 1.0) / 2.0
 		_discord_button.position = visible_size - _discord_button.size - Vector2(36, 32) * _menu_scale - grow
 	if _board:
-		# Senkrechter Button am linken Rand (um -90 Grad gedreht: er waechst von seiner Position
-		# aus nach oben), die Liste rechts daneben - beides senkrecht mittig.
+		# Oben links in der Ecke (gleiche Abstaende wie die Namens-Leiste rechts), Liste darunter;
+		# waechst auf dem Handy von der linken oberen Ecke aus.
 		var m: float = _menu_scale
-		var tab_len: float = BOARD_BUTTON_SIZE.x * m
-		var tab_top: float = round((visible_size.y - tab_len) / 2.0)
 		_board_button.scale = Vector2(m, m)
-		_board_button.position = Vector2(BOARD_EDGE * m, tab_top + tab_len)
+		_board_button.position = Vector2(32.0 * m, 26.0 * m)
 		_board.scale = Vector2(m, m)
-		_board.position = Vector2((BOARD_EDGE + BOARD_BUTTON_SIZE.y + BOARD_GAP) * m,
-			round((visible_size.y - _board.size.y * m) / 2.0))
+		_board.position = Vector2(32.0 * m, (26.0 + BOARD_BUTTON_SIZE.y + BOARD_GAP) * m)
 	if _name_bar:
 		# Oben rechts in der Ecke; waechst auf dem Handy von dieser Ecke aus nach links/unten.
 		_name_bar.scale = Vector2(_menu_scale, _menu_scale)
@@ -520,13 +517,12 @@ func _show_copied() -> void:
 # --- Rangliste (Siegesserien) -----------------------------------------------------------------
 
 var _board: Control = null
-## Senkrechter Button am linken Rand (Schrift von unten nach oben) - klappt die Rangliste
-## rechts daneben auf/zu. Groesse ungedreht (Laenge x Dicke).
+## Laenglicher Button oben links in der Ecke (gegenueber der Namens-Leiste) - klappt die
+## Rangliste darunter auf/zu.
 var _board_button: Button = null
 var _board_open: bool = false
-const BOARD_BUTTON_SIZE := Vector2(420, 60)
-const BOARD_GAP: float = 14.0
-const BOARD_EDGE: float = 12.0
+const BOARD_BUTTON_SIZE := Vector2(400, 54)
+const BOARD_GAP: float = 12.0
 var _board_wait: bool = false
 var _board_timer: float = 0.0
 const BOARD_REFRESH_SECONDS: float = 30.0
@@ -535,9 +531,8 @@ func _create_leaderboard() -> void:
 	_board_button = Button.new()
 	_board_button.name = "LeaderboardButton"
 	_board_button.focus_mode = Control.FOCUS_NONE
-	_board_button.add_theme_font_size_override("font_size", 24)
+	_board_button.add_theme_font_size_override("font_size", 21)
 	_board_button.size = BOARD_BUTTON_SIZE
-	_board_button.rotation = -PI / 2.0
 	_board_button.pressed.connect(_toggle_board)
 	add_child(_board_button)
 	_board = Control.new()
