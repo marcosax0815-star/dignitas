@@ -5,7 +5,7 @@ extends Control
 ## (leaderboard.json, wird alle 30 s neu geladen - siehe main_menu.gd).
 
 const FONT: FontFile = preload("res://fonts/Orbitron.ttf")
-const PANEL_SIZE := Vector2(400, 560)
+const PANEL_SIZE := Vector2(400, 500)
 const BG := Color(0.04, 0.05, 0.08, 0.86)
 const LINE := Color(1, 1, 1, 0.55)
 
@@ -47,11 +47,11 @@ func _draw() -> void:
 
 	var x0: float = 26.0
 	var x1: float = w - 26.0
-	_text("WIN STREAKS", Vector2(x0, 50), 24, Color(1, 1, 1, 0.95))
-	_text("Online wins in a row", Vector2(x0, 76), 13, Color(1, 1, 1, 0.5))
-	draw_line(Vector2(x0, 92), Vector2(x1, 92), Color(1, 1, 1, 0.25), 1.5, true)
+	# Ueberschrift steht auf dem Button darueber - hier nur die Erklaerung.
+	_text("Online wins in a row", Vector2(x0, 36), 14, Color(1, 1, 1, 0.55))
+	draw_line(Vector2(x0, 52), Vector2(x1, 52), Color(1, 1, 1, 0.25), 1.5, true)
 
-	var y: float = 128.0
+	var y: float = 88.0
 	if not _loaded:
 		_text("Could not load" if _failed else "Loading...", Vector2(x0, y), 16, Color(1, 1, 1, 0.5))
 	elif _top.is_empty():
@@ -62,13 +62,13 @@ func _draw() -> void:
 			var e: Dictionary = _top[i]
 			var me: bool = str(e.get("id", "")) == _my_id
 			if me:
-				draw_rect(Rect2(Vector2(x0 - 10, y - 22), Vector2(x1 - x0 + 20, 32)), Color(1, 1, 1, 0.12))
+				draw_rect(Rect2(Vector2(x0 - 10, y - 21), Vector2(x1 - x0 + 20, 29)), Color(1, 1, 1, 0.12))
 			var col := Color(1, 1, 1, 0.95 if i < 3 else 0.8)
 			_text("%d" % (i + 1), Vector2(x0, y), 16, Color(1, 1, 1, 0.5))
 			var nm: String = str(e.get("name", "Player"))
 			_text(_fit(nm, 16, 230.0), Vector2(x0 + 40, y), 16, col)
 			_text_right(str(int(e.get("best", 0))), Vector2(x1, y), 18, col)
-			y += 38.0
+			y += 33.0
 
 	# Eigene Serie unten
 	draw_line(Vector2(x0, h - 74), Vector2(x1, h - 74), Color(1, 1, 1, 0.25), 1.5, true)

@@ -144,7 +144,7 @@ var _scaled_controls: Array = []
 func _set_scale_pivots() -> void:
 	var center: Vector2 = DESIGN_SIZE / 2.0
 	for child in get_children():
-		if child == background or child == _discord_button or child == _name_bar or child == _board or not (child is Control):
+		if child == background or child == _discord_button or child == _name_bar or child == _board or child == _board_button or not (child is Control):
 			continue
 		if child is Panel:
 			for inner in child.get_children():
@@ -168,7 +168,7 @@ func _relayout() -> void:
 			for inner in child.get_children():
 				if inner is Control:
 					inner.position += delta
-		elif child is Control and child != background and child != _discord_button and child != _name_bar and child != _board:
+		elif child is Control and child != background and child != _discord_button and child != _name_bar and child != _board and child != _board_button:
 			child.position += delta
 	_layout_offset = new_offset
 	# Handy: Menue etwas groesser (um die Bildschirmmitte, damit es nicht ueber den Rand waechst).
@@ -182,9 +182,15 @@ func _relayout() -> void:
 		var grow: Vector2 = _discord_button.size * (_menu_scale - 1.0) / 2.0
 		_discord_button.position = visible_size - _discord_button.size - Vector2(36, 32) * _menu_scale - grow
 	if _board:
-		# Links, senkrecht mittig; waechst auf dem Handy von der linken oberen Ecke aus.
-		_board.scale = Vector2(_menu_scale, _menu_scale)
-		_board.position = Vector2(32.0 * _menu_scale, round((visible_size.y - _board.size.y * _menu_scale) / 2.0))
+		# Links: Button oben, aufgeklappte Liste direkt darunter (zusammen senkrecht mittig);
+		# waechst auf dem Handy von der linken oberen Ecke aus.
+		var m: float = _menu_scale
+		var total: float = (BOARD_BUTTON_SIZE.y + BOARD_GAP + _board.size.y) * m
+		var top: float = round(maxf(16.0, (visible_size.y - total) / 2.0))
+		_board_button.scale = Vector2(m, m)
+		_board_button.position = Vector2(32.0 * m, top)
+		_board.scale = Vector2(m, m)
+		_board.position = Vector2(32.0 * m, top + (BOARD_BUTTON_SIZE.y + BOARD_GAP) * m)
 	if _name_bar:
 		# Oben rechts in der Ecke; waechst auf dem Handy von dieser Ecke aus nach links/unten.
 		_name_bar.scale = Vector2(_menu_scale, _menu_scale)
@@ -221,6 +227,7 @@ func _hide_front_buttons() -> void:
 		_name_bar.visible = false
 	if _board:
 		_board.visible = false
+		_board_button.visible = false
 	title_label.visible = false
 	play_offline_button.visible = false
 	multiplayer_button.visible = false
@@ -231,7 +238,8 @@ func _show_front_buttons() -> void:
 	if _name_bar:
 		_name_bar.visible = true
 	if _board:
-		_board.visible = true
+		_board.visible = _board_open
+		_board_button.visible = true
 	title_label.visible = true
 	play_offline_button.visible = true
 	multiplayer_button.visible = true
@@ -511,16 +519,40 @@ func _show_copied() -> void:
 # --- Rangliste (Siegesserien) -----------------------------------------------------------------
 
 var _board: Control = null
+## Laenglicher Button links - klappt die Rangliste darunter auf/zu.
+var _board_button: Button = null
+var _board_open: bool = false
+const BOARD_BUTTON_SIZE := Vector2(400, 62)
+const BOARD_GAP: float = 12.0
 var _board_wait: bool = false
 var _board_timer: float = 0.0
 const BOARD_REFRESH_SECONDS: float = 30.0
 
 func _create_leaderboard() -> void:
+	_board_button = Button.new()
+	_board_button.name = "LeaderboardButton"
+	_board_button.focus_mode = Control.FOCUS_NONE
+	_board_button.add_theme_font_size_override("font_size", 22)
+	_board_button.size = BOARD_BUTTON_SIZE
+	_board_button.pressed.connect(_toggle_board)
+	add_child(_board_button)
 	_board = Control.new()
 	_board.name = "Leaderboard"
 	_board.set_script(preload("res://scripts/leaderboard_panel.gd"))
 	add_child(_board)
-	_fetch_board()
+	_board.visible = false
+	_update_board_button()
+
+func _toggle_board() -> void:
+	_board_open = not _board_open
+	_board.visible = _board_open
+	_update_board_button()
+	if _board_open:
+		_board_timer = 0.0
+		_fetch_board()
+
+func _update_board_button() -> void:
+	_board_button.text = "WIN STREAKS   " + ("-" if _board_open else "+")
 
 ## leaderboard.json liegt neben dem Spiel auf dem Server (schreibt der Matchmaking-Server).
 func _fetch_board() -> void:
@@ -549,7 +581,7 @@ func _poll_board(delta: float) -> void:
 				_board.set_data(parsed)
 			else:
 				_board.set_failed()
-	elif _board_timer >= BOARD_REFRESH_SECONDS and _board.visible:
+	elif _board_timer >= BOARD_REFRESH_SECONDS and _board.visible and _board_open:
 		_board_timer = 0.0
 		_fetch_board()
 
